@@ -906,6 +906,25 @@ namespace nanoFramework.Tools.FirmwareFlasher
             }
         }
 
+        /// <summary>
+        /// <see cref="PortBase.AddDevice"/> which also returns the device when the debug library only found it
+        /// on its second attempt: it adds it to the list then, but returns <see langword="null"/>.
+        /// </summary>
+        internal static NanoDeviceBase AddDevice(PortBase port, string serialPort)
+        {
+            NanoDeviceBase device = port.AddDevice(serialPort);
+
+            if (device is null)
+            {
+                lock (port.NanoFrameworkDevices)
+                {
+                    device = port.NanoFrameworkDevices.FirstOrDefault(d => (d as NanoDevice<NanoSerialDevice>)?.DeviceId == serialPort);
+                }
+            }
+
+            return device;
+        }
+
         private bool ReadDetailsFromDevice(
             string serialPort,
             ref NanoDeviceBase nanoDevice)
@@ -918,7 +937,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // connect to specified serial port
             try
             {
-                nanoDevice = _serialDebuggerPort.AddDevice(serialPort);
+                nanoDevice = AddDevice(_serialDebuggerPort, serialPort);
             }
 #if DEBUG
             catch (Exception ex)

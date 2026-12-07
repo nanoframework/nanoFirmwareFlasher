@@ -74,7 +74,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
         internal static IProgress<string> DeployMessages() => Enabled ? new MessageProgress() : null;
 
         /// <summary>
-        /// Port the device was last reached at, which can differ from the requested one.
+        /// Port in use: the requested one, or the one the device was found at in serial recovery.
         /// </summary>
         internal static void SerialPort(string serialPort) => s_serialPort = serialPort;
 

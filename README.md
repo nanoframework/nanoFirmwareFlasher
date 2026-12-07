@@ -1120,9 +1120,9 @@ nanoff flash serialport COM31 mcuboot progress json
 | `percent`, `bytesSent`, `totalBytes` | Upload progress of an MCUboot image. |
 | `message` | On `progress`, a text from the update of a nanoBooter device, which has no percentage. On `result`, details of a failure. |
 | `exitCode`, `code` | The [exit code](#exit-codes), as number and name. |
-| `serialPort` | On `result` of an MCUboot operation, the port the device was last reached at. It can differ from the one given. |
+| `serialPort` | On `result` of an MCUboot operation, the port given, or the one the device was found at in serial recovery. It doesn't mean that a device answered there. |
 
-Stages and progress are reported for MCUboot uploads and for the CLR update of a nanoBooter device. `result` is always the last line, failures included. An invalid command line gives only the process exit code.
+Stages and progress are reported for MCUboot uploads and for the CLR update of a nanoBooter device. `result` is always the last line, failures included. That covers keywords that don't fit together (e.g. a missing `serialport`), with `exitCode` 9000. A command line that can't be parsed (e.g. an unknown keyword), or a `progress` value other than `json`, writes no JSON: check the process exit code.
 
 ### Tool output verbosity
 

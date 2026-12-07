@@ -475,9 +475,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
         E10024 = 10024,
 
         /// <summary>
-        /// Update bundle: SHA-256 TLV missing or not matching the image.
+        /// SHA-256 TLV of an image missing or not matching the image.
         /// </summary>
-        [Display(Name = "Update bundle: image SHA-256 TLV missing or not matching the image contents.")]
+        [Display(Name = "Image SHA-256 TLV missing or not matching the image contents.")]
         E10025 = 10025,
 
         /// <summary>

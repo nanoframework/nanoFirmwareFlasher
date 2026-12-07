@@ -39,7 +39,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.DeploymentHelpers
 
             try
             {
-                device = serialDebugClient.AddDevice(serialPort);
+                device = NanoDeviceOperations.AddDevice(serialDebugClient, serialPort);
             }
             catch (Exception)
             {

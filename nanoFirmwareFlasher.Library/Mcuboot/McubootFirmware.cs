@@ -46,10 +46,22 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
 
             string clrPath = Path.Combine(LocationPath, SignedClrFileName);
 
-            if (!File.Exists(clrPath)
-                || !McubootImageManager.TryGetImageHash(File.ReadAllBytes(clrPath), out _))
+            if (!File.Exists(clrPath))
             {
                 return ExitCodes.E10029;
+            }
+
+            byte[] image = File.ReadAllBytes(clrPath);
+
+            if (!McubootImageManager.TryGetImageHash(image, out byte[] hash))
+            {
+                return ExitCodes.E10029;
+            }
+
+            // catch a damaged package now, before the device is touched
+            if (!McubootImageManager.IsImageHashValid(image, hash))
+            {
+                return ExitCodes.E10025;
             }
 
             SignedClrPath = clrPath;

@@ -523,9 +523,9 @@ nanoff flash serialport COM31 mcuboot progress json
 | `percent`、`bytesSent`、`totalBytes` | MCUboot 镜像的上传进度。 |
 | `message` | 在 `progress` 中为 nanoBooter 设备更新时的文本（没有百分比）；在 `result` 中为失败详情。 |
 | `exitCode`、`code` | 退出代码的数值和名称。 |
-| `serialPort` | MCUboot 操作的 `result` 中，最后访问到设备的端口，可能与指定的端口不同。 |
+| `serialPort` | MCUboot 操作的 `result` 中，指定的端口，或在串行恢复模式下找到设备的端口。不表示该端口上有设备应答。 |
 
-MCUboot 上传和 nanoBooter 设备的 CLR 更新会报告步骤与进度。`result` 总是最后一行（失败时也一样）。命令行无效时只返回进程退出代码。
+MCUboot 上传和 nanoBooter 设备的 CLR 更新会报告步骤与进度。`result` 总是最后一行（失败时也一样），包括关键字组合无效的情况（例如缺少 `serialport`），此时 `exitCode` 为 9000。无法解析的命令行（例如未知关键字），或 `progress` 的值不是 `json` 时，不会输出任何 JSON：请检查进程退出代码。
 
 ## 普通连接使用示例
 

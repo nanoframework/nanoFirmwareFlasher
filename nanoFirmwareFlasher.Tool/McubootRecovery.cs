@@ -200,7 +200,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 PortBase port = PortBase.CreateInstanceForSerial(false);
                 NanoDeviceOperations.DisableMcubootSmpProbe(port);
 
-                NanoDeviceBase device = port.AddDevice(portName);
+                NanoDeviceBase device = NanoDeviceOperations.AddDevice(port, portName);
 
                 if (device is null)
                 {

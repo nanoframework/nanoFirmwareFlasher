@@ -118,6 +118,20 @@ namespace nanoFirmwareFlasher.Tests
         }
 
         [TestMethod]
+        public async Task Firmware_ImageNotMatchingItsHash_ReturnsE10025()
+        {
+            using var output = new OutputWriterHelper();
+            byte[] image = CreateSignedImage(TestDirectoryHelper.GetTestDirectory(TestContext));
+            image[0x400] ^= 0xFF; // first byte of the payload
+            AddPackage(CacheDirectory, $"{Target}-{FwVersion}.zip", image);
+
+            var firmware = new McubootFirmware(Target, FwVersion, false);
+
+            Assert.AreEqual(ExitCodes.E10025, await firmware.DownloadSignedClrAsync(null));
+            Assert.IsNull(firmware.SignedClrPath);
+        }
+
+        [TestMethod]
         [DataRow(false, "1.2.3.4")]
         [DataRow(true, "1.2.3.5")]
         public async Task Firmware_FromArchive_HonoursPreview(bool preview, string expectedVersion)
