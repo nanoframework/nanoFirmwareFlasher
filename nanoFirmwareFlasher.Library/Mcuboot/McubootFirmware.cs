@@ -27,9 +27,15 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
         }
 
         /// <summary>
-        /// Path to the signed nanoCLR image.
+        /// The signed nanoCLR image, as checked. Upload these bytes: the file in the cache is shared
+        /// with other processes and can change.
         /// </summary>
-        internal string SignedClrPath { get; private set; }
+        internal byte[] SignedClrImage { get; private set; }
+
+        /// <summary>
+        /// SHA-256 of <see cref="SignedClrImage"/>.
+        /// </summary>
+        internal byte[] SignedClrHash { get; private set; }
 
         /// <summary>
         /// Gets the package (from the firmware archive, the cache or Cloudsmith) and checks that it carries a signed image.
@@ -64,7 +70,8 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
                 return ExitCodes.E10025;
             }
 
-            SignedClrPath = clrPath;
+            SignedClrImage = image;
+            SignedClrHash = hash;
 
             return ExitCodes.OK;
         }

@@ -91,7 +91,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     PersistedPackageInformation packageInformation = JsonSerializer.Deserialize<PersistedPackageInformation>(File.ReadAllText(filePath));
                     if (packageInformation is not null && packageInformation.IsPreview == preview)
                     {
-                        if (Version.TryParse(packageInformation.Version, out Version version))
+                        // previews are versioned as 1.2.3-preview.4
+                        if (Version.TryParse(packageInformation.Version?.Replace("-preview.", "."), out Version version))
                         {
                             if (latest is null || latest < version)
                             {

@@ -101,7 +101,7 @@ namespace nanoFirmwareFlasher.Tests
             var firmware = new McubootFirmware(Target, FwVersion, false);
 
             Assert.AreEqual(ExitCodes.OK, await firmware.DownloadSignedClrAsync(null));
-            CollectionAssert.AreEqual(image, File.ReadAllBytes(firmware.SignedClrPath));
+            CollectionAssert.AreEqual(image, firmware.SignedClrImage);
         }
 
         [TestMethod]
@@ -114,7 +114,7 @@ namespace nanoFirmwareFlasher.Tests
             var firmware = new McubootFirmware(Target, FwVersion, false);
 
             Assert.AreEqual(ExitCodes.E10029, await firmware.DownloadSignedClrAsync(null));
-            Assert.IsNull(firmware.SignedClrPath);
+            Assert.IsNull(firmware.SignedClrImage);
         }
 
         [TestMethod]
@@ -128,12 +128,12 @@ namespace nanoFirmwareFlasher.Tests
             var firmware = new McubootFirmware(Target, FwVersion, false);
 
             Assert.AreEqual(ExitCodes.E10025, await firmware.DownloadSignedClrAsync(null));
-            Assert.IsNull(firmware.SignedClrPath);
+            Assert.IsNull(firmware.SignedClrImage);
         }
 
         [TestMethod]
         [DataRow(false, "1.2.3.4")]
-        [DataRow(true, "1.2.3.5")]
+        [DataRow(true, "1.2.3-preview.10")]
         public async Task Firmware_FromArchive_HonoursPreview(bool preview, string expectedVersion)
         {
             using var output = new OutputWriterHelper();
@@ -142,7 +142,8 @@ namespace nanoFirmwareFlasher.Tests
             byte[] image = CreateSignedImage(directory);
 
             AddArchivePackage(archive, "1.2.3.4", false, image);
-            AddArchivePackage(archive, "1.2.3.5", true, image);
+            AddArchivePackage(archive, "1.2.3-preview.9", true, image);
+            AddArchivePackage(archive, "1.2.3-preview.10", true, image);
 
             var firmware = new McubootFirmware(Target, null, preview);
 
@@ -229,6 +230,29 @@ namespace nanoFirmwareFlasher.Tests
             Assert.AreEqual(ExitCodes.OK, await UpdateAsync(new FakeDeviceAccess { Running = device }), output.Output);
             Assert.IsFalse(device.Rebooted);
             StringAssert.Contains(output.Output, "Nothing to update");
+        }
+
+        [TestMethod]
+        public async Task Update_AlreadyOnVersionOfPreviewImage_NotRebooted()
+        {
+            using var output = new OutputWriterHelper();
+
+            // the package is named after the preview, the image inside carries the version of the build
+            byte[] image = CreateSignedImage(TestDirectoryHelper.GetTestDirectory(TestContext));
+            AddPackage(CacheDirectory, $"{Target}-1.2.3-preview.5-preview.zip", image);
+
+            var device = new FakeRunningDevice { ClrVersion = FwVersion };
+            var options = new Options
+            {
+                SerialPort = _port,
+                Update = true,
+                Preview = true,
+                FwVersion = "1.2.3-preview.5",
+            };
+            var manager = new McubootManager(options, VerbosityLevel.Normal) { DeviceAccess = new FakeDeviceAccess { Running = device } };
+
+            Assert.AreEqual(ExitCodes.OK, await manager.ProcessAsync(), output.Output);
+            Assert.IsFalse(device.Rebooted);
         }
 
         [TestMethod]

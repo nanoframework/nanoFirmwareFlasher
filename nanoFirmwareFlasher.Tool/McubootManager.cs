@@ -291,20 +291,17 @@ namespace nanoFramework.Tools.FirmwareFlasher
                             return downloadResult;
                         }
 
-                        if (runningDevice != null && runningDevice.ClrVersion == firmware.Version)
+                        imageBytes = firmware.SignedClrImage;
+                        imageHash = firmware.SignedClrHash;
+
+                        // the image header has the version the device reports, the package name of a preview doesn't
+                        if (runningDevice != null && runningDevice.ClrVersion == McubootUpdateBundle.GetVersion(imageBytes))
                         {
                             OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                             OutputWriter.WriteLine("Nothing to update as device is already running the requested version.");
                             OutputWriter.ForegroundColor = ConsoleColor.White;
 
                             return ExitCodes.OK;
-                        }
-
-                        ExitCodes loadResult = LoadImage(firmware.SignedClrPath, out imageBytes, out imageHash);
-
-                        if (loadResult != ExitCodes.OK)
-                        {
-                            return loadResult;
                         }
                     }
 
