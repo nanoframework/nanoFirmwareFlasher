@@ -1,0 +1,60 @@
+﻿// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
+{
+    /// <summary>
+    /// Firmware package of an MCUboot target, from which only the signed nanoCLR image is used to update a device.
+    /// </summary>
+    internal class McubootFirmware : FirmwarePackage
+    {
+        // MCUboot builds of nanoCLR are published under the usual name, already signed
+        private const string SignedClrFileName = "nanoCLR.bin";
+
+        public McubootFirmware(
+            string targetName,
+            string fwVersion,
+            bool preview)
+            : base(
+                 targetName,
+                 fwVersion,
+                 preview)
+        {
+        }
+
+        /// <summary>
+        /// Path to the signed nanoCLR image.
+        /// </summary>
+        internal string SignedClrPath { get; private set; }
+
+        /// <summary>
+        /// Gets the package (from the firmware archive, the cache or Cloudsmith) and checks that it carries a signed image.
+        /// </summary>
+        /// <param name="archiveDirectoryPath">Path to the firmware archive, or <see langword="null"/> to not use one.</param>
+        internal async Task<ExitCodes> DownloadSignedClrAsync(string archiveDirectoryPath)
+        {
+            ExitCodes result = await DownloadAndExtractAsync(archiveDirectoryPath);
+
+            if (result != ExitCodes.OK)
+            {
+                return result;
+            }
+
+            string clrPath = Path.Combine(LocationPath, SignedClrFileName);
+
+            if (!File.Exists(clrPath)
+                || !McubootImageManager.TryGetImageHash(File.ReadAllBytes(clrPath), out _))
+            {
+                return ExitCodes.E10029;
+            }
+
+            SignedClrPath = clrPath;
+
+            return ExitCodes.OK;
+        }
+    }
+}

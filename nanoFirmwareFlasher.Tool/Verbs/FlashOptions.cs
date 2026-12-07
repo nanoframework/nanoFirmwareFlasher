@@ -10,7 +10,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
     /// Options for the <c>flash</c> verb: flash firmware or custom binaries onto a target device.
     /// </summary>
     [Verb("flash", HelpText = "Flash firmware or custom binaries onto a target device.")]
-    public class FlashOptions : VerbOptionsBase
+    public class FlashOptions : VerbOptionsBase, IProgressOptions
     {
         [Option(
             "target",
@@ -241,12 +241,26 @@ namespace nanoFramework.Tools.FirmwareFlasher
             HelpText = "Upload the image to the MCUboot secondary slot instead of the primary one, and mark it to be swapped in on next reset (MCUboot only).")]
         public bool SecondarySlot { get; set; }
 
+        [Option(
+            "progress",
+            Required = false,
+            Default = null,
+            HelpText = "Use 'progress json' to get progress and the result as JSON lines on stdout, for other tools to consume. Everything else goes to stderr.")]
+        public string Progress { get; set; }
+
         /// <summary>
         /// Validates early constraints for the <c>flash</c> verb.
         /// </summary>
         /// <returns><see langword="null"/> if valid, or an error message describing the constraint violation.</returns>
         public static string Validate(FlashOptions o)
         {
+            string progressError = ValidateProgress(o.Progress);
+
+            if (progressError != null)
+            {
+                return progressError;
+            }
+
             string mcubootError = ValidateMcubootUpload(o.Mcuboot, o.SerialPort, o.SignKey, o.SlotSize, o.HeaderSize, o.WriteAlign, o.SecondarySlot);
 
             if (mcubootError != null)
@@ -297,9 +311,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 return "mcuboot accepts a single CLR image.";
             }
 
-            if (imageCount == 0 && string.IsNullOrEmpty(o.TargetName))
+            if (imageCount == 0 && !string.IsNullOrEmpty(o.SignKey))
             {
-                return "mcuboot requires image (CLR image to upload) or target.";
+                return "signkey requires image: downloaded firmware is already signed.";
             }
 
             if (o.FromFwArchive && string.IsNullOrEmpty(o.FwArchivePath))

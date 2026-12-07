@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -56,14 +57,22 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
             // check if device is still in initialized state
             if (!deviceIsInInitializeState)
             {
-                //var devConf = device.DebugEngine.GetDeviceConfiguration(new CancellationTokenSource(5000).Token);
-                var devConf = device.DebugEngine.GetDeviceConfiguration(default);
+                if (device.DebugEngine.GetConfigurationStorageInfo() is null)
+                {
+                    OutputWriter.ForegroundColor = ConsoleColor.Red;
+                    OutputWriter.WriteLine();
+                    OutputWriter.WriteLine($"The firmware of this device doesn't support changing its configuration. Please update the firmware first.");
+                    OutputWriter.ForegroundColor = ConsoleColor.White;
+                    return ExitCodes.E2002;
+                }
+
+                var networkConfigurations = device.DebugEngine.GetAllNetworkConfigurations();
 
                 // Deploy the network configuration for woreless client
                 if (_configuration.WirelessClient != null)
                 {
                     // Read the configuration for the wifi interface
-                    var wifiConfigurations = devConf.Wireless80211Configurations;
+                    var wifiConfigurations = device.DebugEngine.GetAllWireless80211Configurations();
                     if (wifiConfigurations == null || wifiConfigurations.Count == 0)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
@@ -79,7 +88,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     PopulateWirelessConfigurationProperties(wifiConfiguration, _configuration.WirelessClient);
 
                     // Find the wireless network configuration
-                    (var networkConfigurationToSave, var blockId) = GetNetworkConfiguration(devConf, NetworkInterfaceType.Wireless80211);
+                    (var networkConfigurationToSave, var blockId) = GetNetworkConfiguration(networkConfigurations, NetworkInterfaceType.Wireless80211);
 
                     if (networkConfigurationToSave == null)
                     {
@@ -109,7 +118,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     }
 
                     OutputWriter.Write($"Updating network configuration...");
-                    if (device.DebugEngine.UpdateDeviceConfiguration(networkConfigurationToSave, blockId) != Engine.UpdateDeviceResult.Sucess)
+                    if (device.DebugEngine.ReplaceConfigurationBlock(networkConfigurationToSave, blockId).Success == false)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                         OutputWriter.WriteLine();
@@ -123,7 +132,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     OutputWriter.ForegroundColor = ConsoleColor.White;
 
                     OutputWriter.Write($"Updating wireless configuration...");
-                    if (device.DebugEngine.UpdateDeviceConfiguration(wifiConfiguration, 0) != Engine.UpdateDeviceResult.Sucess)
+                    if (device.DebugEngine.ReplaceConfigurationBlock(wifiConfiguration, 0).Success == false)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                         OutputWriter.WriteLine();
@@ -141,7 +150,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                 if (_configuration.WirelessAccessPoint != null)
                 {
                     // Read the configuration for the wifi AP interface
-                    var wifiApConfigurations = devConf.WirelessAPConfigurations;
+                    var wifiApConfigurations = device.DebugEngine.GetAllWirelessAPConfigurations();
                     if (wifiApConfigurations.Count == 0)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
@@ -159,7 +168,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     wifiApConfiguration.MaxConnections = _configuration.WirelessAccessPoint.MaxConnections;
 
                     // Find the wireless AP one
-                    (var networkConfigurationToSave, var blockId) = GetNetworkConfiguration(devConf, NetworkInterfaceType.WirelessAP);
+                    (var networkConfigurationToSave, var blockId) = GetNetworkConfiguration(networkConfigurations, NetworkInterfaceType.WirelessAP);
 
                     if (networkConfigurationToSave == null)
                     {
@@ -196,7 +205,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     }
 
                     OutputWriter.Write($"Updating network AP configuration...");
-                    if (device.DebugEngine.UpdateDeviceConfiguration(networkConfigurationToSave, blockId) != Engine.UpdateDeviceResult.Sucess)
+                    if (device.DebugEngine.ReplaceConfigurationBlock(networkConfigurationToSave, blockId).Success == false)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                         OutputWriter.WriteLine();
@@ -210,7 +219,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     OutputWriter.ForegroundColor = ConsoleColor.White;
 
                     OutputWriter.Write($"Updating wireless AP configuration...");
-                    if (device.DebugEngine.UpdateDeviceConfiguration(wifiApConfiguration, 0) != Engine.UpdateDeviceResult.Sucess)
+                    if (device.DebugEngine.ReplaceConfigurationBlock(wifiApConfiguration, 0).Success == false)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                         OutputWriter.WriteLine();
@@ -227,7 +236,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                 if (_configuration.Ethernet != null)
                 {
                     // Find the wireless one
-                    (var networkConfigurationToSave, var blockId) = GetNetworkConfiguration(devConf, NetworkInterfaceType.Ethernet);
+                    (var networkConfigurationToSave, var blockId) = GetNetworkConfiguration(networkConfigurations, NetworkInterfaceType.Ethernet);
 
                     if (networkConfigurationToSave == null)
                     {
@@ -257,7 +266,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     }
 
                     OutputWriter.Write($"Updating network ethernet configuration...");
-                    if (device.DebugEngine.UpdateDeviceConfiguration(networkConfigurationToSave, blockId) != Engine.UpdateDeviceResult.Sucess)
+                    if (device.DebugEngine.ReplaceConfigurationBlock(networkConfigurationToSave, blockId).Success == false)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                         OutputWriter.WriteLine();
@@ -310,15 +319,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     CheckNullPemTermination(deviceCertificatesBytes);
                     // deploy the client certificates
                     OutputWriter.Write($"Updating client certificates...");
-                    var clientCertificates = device.DebugEngine.GetAllX509DeviceCertificates();
-                    clientCertificates.Clear();
-                    clientCertificates.Add(new DeviceConfiguration.X509DeviceCertificatesProperties()
-                    {
-                        Certificate = deviceCertificatesBytes,
-                        CertificateSize = (uint)deviceCertificatesBytes.Length,
-                    });
-
-                    if (device.DebugEngine.UpdateDeviceConfiguration(clientCertificates, 0) != Engine.UpdateDeviceResult.Sucess)
+                    if (!device.DebugEngine.StoreDeviceCertificate(deviceCertificatesBytes).Success)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                         OutputWriter.WriteLine();
@@ -350,15 +351,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
                     CheckNullPemTermination(caCertificatesBytes);
                     // deploy the client certificates
                     OutputWriter.Write($"Updating client certificates...");
-                    var caCertificates = device.DebugEngine.GetAllX509Certificates();
-                    caCertificates.Clear();
-                    caCertificates.Add(new DeviceConfiguration.X509CaRootBundleProperties()
-                    {
-                        Certificate = caCertificatesBytes,
-                        CertificateSize = (uint)caCertificatesBytes.Length,
-                    });
-
-                    if (device.DebugEngine.UpdateDeviceConfiguration(caCertificates, 0) != Engine.UpdateDeviceResult.Sucess)
+                    if (!device.DebugEngine.StoreRootCaBundle(caCertificatesBytes).Success)
                     {
                         OutputWriter.ForegroundColor = ConsoleColor.Yellow;
                         OutputWriter.WriteLine();
@@ -489,13 +482,11 @@ namespace nanoFramework.Tools.FirmwareFlasher.NetworkDeployment
         /// <summary>
         /// Gets the network configuration.
         /// </summary>
-        /// <param name="devConf">The device configuration.</param>
+        /// <param name="networkConfigurations">The network configurations of the device.</param>
         /// <param name="networkInterfaceType">The network type to find.</param>
         /// <returns></returns>
-        private (DeviceConfiguration.NetworkConfigurationProperties networkConfigurationToSave, uint blockId) GetNetworkConfiguration(DeviceConfiguration devConf, NetworkInterfaceType networkInterfaceType)
+        private (DeviceConfiguration.NetworkConfigurationProperties networkConfigurationToSave, uint blockId) GetNetworkConfiguration(List<DeviceConfiguration.NetworkConfigurationProperties> networkConfigurations, NetworkInterfaceType networkInterfaceType)
         {
-            // Read the configuration for the network interfaces
-            var networkConfigurations = devConf.NetworkConfigurations;
             // Find the wireless one
             DeviceConfiguration.NetworkConfigurationProperties networkConfigurationToSave = null;
             uint blockId = 0;

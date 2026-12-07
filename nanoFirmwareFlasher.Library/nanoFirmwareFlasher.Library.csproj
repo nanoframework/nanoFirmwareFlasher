@@ -65,11 +65,11 @@
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.12" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.12" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
-    <PackageReference Include="nanoFramework.Tools.Debugger.Net" Version="2.5.28" />
+    <PackageReference Include="nanoFramework.Tools.Debugger.Net" Version="3.0.0-preview.45" />
     <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="All" />
     <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0" />
-    <PackageReference Include="System.Formats.Cbor" Version="10.0.12" />
-    <PackageReference Include="System.IO.Ports" Version="10.0.12" />
+    <PackageReference Include="System.Formats.Cbor" Version="11.0.0" />
+    <PackageReference Include="System.IO.Ports" Version="11.0.0" />
     <PackageReference Include="System.Net.Http" Version="4.3.4" />
     <PackageReference Include="System.Text.Json" Version="10.0.12" />
   </ItemGroup>

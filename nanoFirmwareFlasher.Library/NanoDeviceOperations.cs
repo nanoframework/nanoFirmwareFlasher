@@ -10,6 +10,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using nanoFramework.Tools.Debugger;
+using nanoFramework.Tools.Debugger.PortSerial;
 
 namespace nanoFramework.Tools.FirmwareFlasher
 {
@@ -44,6 +45,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 false,
                 portExclusionList?.ToList(),
                 3000);
+
+            DisableMcubootSmpProbe(_serialDebuggerPort);
         }
 
         /// <summary>
@@ -266,13 +269,33 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// Couldn't retrieve device details from the nano device.
         /// </para>
         /// </exception>
-        public async Task<ExitCodes> UpdateDeviceClrAsync(
+        public Task<ExitCodes> UpdateDeviceClrAsync(
             string serialPort,
             string fwVersion,
             bool showFwOnly,
             string archiveDirectoryPath,
             string clrFile,
-            VerbosityLevel verbosity = VerbosityLevel.Quiet)
+            VerbosityLevel verbosity = VerbosityLevel.Quiet) => UpdateDeviceClrAsync(
+                serialPort,
+                fwVersion,
+                showFwOnly,
+                archiveDirectoryPath,
+                clrFile,
+                verbosity,
+                false,
+                null,
+                null);
+
+        internal async Task<ExitCodes> UpdateDeviceClrAsync(
+            string serialPort,
+            string fwVersion,
+            bool showFwOnly,
+            string archiveDirectoryPath,
+            string clrFile,
+            VerbosityLevel verbosity,
+            bool preview,
+            Action<string> onStage,
+            IProgress<string> deployProgress)
         {
             if (serialPort is null)
             {
@@ -309,6 +332,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             }
 
             NanoDeviceBase nanoDevice = null;
+
+            onStage?.Invoke("detect");
 
             _ = ReadDetailsFromDevice(
                 serialPort,
@@ -352,6 +377,16 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 OutputWriter.WriteLine($"Connected nanoDevice uses target '{nanoDevice.TargetName}'; platform is {nanoDevice.Platform}.");
                 OutputWriter.WriteLine("");
                 return ExitCodes.OK;
+            }
+
+            // the CLR of an MCUboot device is an image in a slot, nanoBooter has nothing to do with it
+            if (nanoDevice.HasMCUboot)
+            {
+                OutputWriter.ForegroundColor = ConsoleColor.Red;
+                OutputWriter.WriteLine($"This device uses MCUboot. Add 'mcuboot' to the command to update it.");
+                OutputWriter.ForegroundColor = ConsoleColor.White;
+
+                return ExitCodes.E10031;
             }
 
             // local file will be flashed straight away
@@ -427,6 +462,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
                         await Task.Yield();
 
+                        onStage?.Invoke("upload");
+
                         if (verbosity >= VerbosityLevel.Normal)
                         {
                             OutputWriter.ForegroundColor = ConsoleColor.White;
@@ -440,7 +477,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                             if (nanoDevice.DeployBinaryFile(
                                 clrFile,
                                 (uint)clrAddress,
-                                null))
+                                deployProgress))
                             {
                                 await Task.Yield();
 
@@ -457,9 +494,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                                 {
                                     OutputWriter.ForegroundColor = ConsoleColor.Red;
                                     OutputWriter.WriteLine("FAILED!");
-
-                                    return ExitCodes.E2002;
                                 }
+
+                                return ExitCodes.E2002;
                             }
 
                             if (booterLaunched)
@@ -471,7 +508,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                                     OutputWriter.Write("Rebooting...");
                                 }
 
-                                nanoDevice.DebugEngine.RebootDevice(RebootOptions.NormalReboot);
+                                onStage?.Invoke("reset");
+
+                                nanoDevice.RebootDevice(RebootOptions.NormalReboot);
 
                                 if (verbosity >= VerbosityLevel.Normal)
                                 {
@@ -510,7 +549,10 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 // get firmware package
                 FirmwarePackage fwPackage = FirmwarePackageFactory.GetFirmwarePackage(
                     nanoDevice,
-                    fwVersion);
+                    fwVersion,
+                    preview);
+
+                onStage?.Invoke("download");
 
                 ExitCodes downloadResult = await fwPackage.DownloadAndExtractAsync(archiveDirectoryPath);
 
@@ -535,7 +577,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                         // update conditions:
                         // 1. Running CLR _and_ the new version is higher
                         // 2. Running nanoBooter and there is no version information on the CLR (presumably because there is no CLR installed)
-                        if (Version.Parse(fwPackage.Version) > nanoDevice.CLRVersion)
+                        // preview packages can carry a version that doesn't parse, install those
+                        if (!Version.TryParse(fwPackage.Version, out Version packageVersion)
+                            || packageVersion > nanoDevice.CLRVersion)
                         {
                             bool attemptToLaunchBooter = false;
 
@@ -602,6 +646,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
                                 await Task.Yield();
 
+                                onStage?.Invoke("upload");
+
                                 if (verbosity >= VerbosityLevel.Normal)
                                 {
                                     OutputWriter.ForegroundColor = ConsoleColor.White;
@@ -612,19 +658,21 @@ namespace nanoFramework.Tools.FirmwareFlasher
                                 {
                                     await Task.Yield();
 
-                                    if (nanoDevice.DeployBinaryFile(
+                                    if (!nanoDevice.DeployBinaryFile(
                                         fwPackage.NanoClrFileBinary,
                                         fwPackage.ClrStartAddress,
-                                        null))
+                                        deployProgress))
                                     {
-                                        await Task.Yield();
+                                        return ExitCodes.E2002;
+                                    }
 
-                                        if (verbosity >= VerbosityLevel.Normal)
-                                        {
-                                            OutputWriter.ForegroundColor = ConsoleColor.Green;
-                                            OutputWriter.WriteLine("OK");
-                                            OutputWriter.ForegroundColor = ConsoleColor.White;
-                                        }
+                                    await Task.Yield();
+
+                                    if (verbosity >= VerbosityLevel.Normal)
+                                    {
+                                        OutputWriter.ForegroundColor = ConsoleColor.Green;
+                                        OutputWriter.WriteLine("OK");
+                                        OutputWriter.ForegroundColor = ConsoleColor.White;
                                     }
 
                                     if (attemptToLaunchBooter)
@@ -636,7 +684,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                                             OutputWriter.Write("Rebooting...");
                                         }
 
-                                        nanoDevice.DebugEngine.RebootDevice(RebootOptions.NormalReboot);
+                                        onStage?.Invoke("reset");
+
+                                        nanoDevice.RebootDevice(RebootOptions.NormalReboot);
 
                                         if (verbosity > VerbosityLevel.Normal)
                                         {
@@ -799,7 +849,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     }
 
                     // reboot device
-                    nanoDevice.DebugEngine.RebootDevice(RebootOptions.NormalReboot);
+                    nanoDevice.RebootDevice(RebootOptions.NormalReboot);
 
                     if (verbosity >= VerbosityLevel.Normal)
                     {
@@ -844,6 +894,18 @@ namespace nanoFramework.Tools.FirmwareFlasher
             GC.SuppressFinalize(this);
         }
 
+        /// <summary>
+        /// Devices in MCUboot serial recovery are discovered with <see cref="Mcuboot.McubootDeviceDiscovery"/>,
+        /// so the probe built into the debug library is turned off.
+        /// </summary>
+        internal static void DisableMcubootSmpProbe(PortBase port)
+        {
+            if (port is PortSerialManager serialManager)
+            {
+                serialManager.EnableMcubootSmpProbe = false;
+            }
+        }
+
         private bool ReadDetailsFromDevice(
             string serialPort,
             ref NanoDeviceBase nanoDevice)
@@ -856,7 +918,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // connect to specified serial port
             try
             {
-                _serialDebuggerPort.AddDevice(serialPort);
+                nanoDevice = _serialDebuggerPort.AddDevice(serialPort);
             }
 #if DEBUG
             catch (Exception ex)
@@ -872,9 +934,6 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
             }
 #endif
-
-            // get nano device (there should be only one)
-            nanoDevice = _serialDebuggerPort.NanoFrameworkDevices.FirstOrDefault();
 
             if (nanoDevice != null)
             {

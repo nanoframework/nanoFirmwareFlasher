@@ -64,7 +64,10 @@ namespace nanoFramework.Tools.FirmwareFlasher
                         _options.IdentifyFirmware,
                         _options.FromFwArchive ? _options.FwArchivePath : null,
                         _options.ClrFile,
-                        _verbosityLevel);
+                        _verbosityLevel,
+                        _options.Preview,
+                        stage => ProgressReporter.Stage(stage),
+                        ProgressReporter.DeployMessages());
 
                     if (exitCode != ExitCodes.OK)
                     {

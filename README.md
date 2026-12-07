@@ -358,6 +358,8 @@ This will find the latest available firmware for the connected device and will u
 nanoff flash serialport COM9
 ```
 
+>Note: This updates devices using nanoBooter. For a device using MCUboot, `nanoff` stops and asks for the `mcuboot` keyword, see [`flash` — MCUboot (SMP)](#flash--mcuboot-smp).
+
 On Linux/macOS, use the device path instead, e.g. `/dev/ttyACM0` (Linux) or `/dev/cu.usbmodem14201` (macOS):
 
 ```console
@@ -390,7 +392,25 @@ nanoFramework MCUboot targets use a **two-image layout**, and the verb picks the
 | **Image 0** | nanoCLR binary | `nanoff flash ... image <file> mcuboot` |
 | **Image 1** | Managed deployment assemblies | `nanoff deploy ... image <file> mcuboot` (see [`deploy` — MCUboot (SMP)](#deploy--mcuboot-smp)) |
 
-The device must be in MCUboot serial recovery (bootloader serial SMP enabled). The SMP baud rate is fixed at **115200 baud** — the standard MCUboot serial SMP default, which is different from the ESP32 flash baud rate (default 1,500,000). Use [`nanoff list devices`](#list-connected-nanoframework-devices) to find devices in MCUboot serial recovery.
+The device can be running nanoCLR or already be in MCUboot serial recovery. A running device is switched to serial recovery by `nanoff` (see [Update the CLR of a running device](#update-the-clr-of-a-running-device)). Images are uploaded in serial recovery (bootloader serial SMP enabled). The SMP baud rate is fixed at **115200 baud** — the standard MCUboot serial SMP default, which is different from the ESP32 flash baud rate (default 1,500,000). Use [`nanoff list devices`](#list-connected-nanoframework-devices) to find devices in MCUboot serial recovery.
+
+#### Update the CLR of a running device
+
+Without `image`, `nanoff` downloads the firmware published for the connected device and uploads its signed nanoCLR image:
+
+```console
+nanoff flash serialport COM31 mcuboot
+```
+
+This is what happens:
+
+1. The device reports its target name, which selects the firmware package. If `target` is also given and doesn't match, nothing is done. If an older bootloader already in serial recovery doesn't report a name, give it with `target`.
+2. The package comes from the online repository or the local cache. `fwversion`, `preview` and `fromarchive`/`archivepath` work as for any other update.
+3. If the device is already running that version, it's left alone. A device in serial recovery is always updated.
+4. The device is rebooted into serial recovery. It's looked for at the same serial port and at ports that show up meanwhile with the same target name.
+5. The image is uploaded and the device is reset.
+
+Steps 1 and 4 also apply when uploading a local file with `image`.
 
 #### Upload a pre-signed CLR image
 
@@ -432,7 +452,7 @@ nanoff flash serialport COM31 image "C:\fw\nanoCLR-signed.bin" mcuboot secondary
 
 #### First-time provisioning of an ESP32
 
-The first time you provision an ESP32 device with MCUboot, the MCUboot firmware package (bootloader, partition table and nanoCLR image) is downloaded and flashed via the standard ESP32 serial bootloader. This happens automatically when a `target` is given with `mcuboot` and the device does not yet have MCUboot running. If MCUboot is already running, the CLR image given with `image` is uploaded via SMP instead.
+The first time you provision an ESP32 device with MCUboot, the MCUboot firmware package (bootloader, partition table and nanoCLR image) is downloaded and flashed via the standard ESP32 serial bootloader. This happens automatically when a `target` is given with `mcuboot` and the device does not yet have MCUboot running. If MCUboot is already running, it's updated via SMP instead, with the downloaded firmware or with the CLR image given with `image`.
 
 ```console
 nanoff flash target ESP32_GENERIC serialport COM31 mcuboot
@@ -441,8 +461,8 @@ nanoff flash target ESP32_GENERIC serialport COM31 mcuboot
 | Device | Command | Update path used |
 | --- | --- | --- |
 | ESP32, no MCUboot | `flash target ... mcuboot` | First-time provisioning via the ESP32 serial bootloader |
-| ESP32, MCUboot running | `flash ... image <file> mcuboot` | SMP serial transport |
-| Any other target running MCUboot | `flash ... image <file> mcuboot` | SMP serial transport |
+| Any target running MCUboot | `flash ... mcuboot` | Downloaded firmware, via SMP |
+| Any target running MCUboot | `flash ... image <file> mcuboot` | Local image, via SMP |
 
 ## `deploy`
 
@@ -569,6 +589,8 @@ You can upload Wireless, Wireless Access Point, Ethernet configurations and Cert
 ```console
 nanoff deploy network C:\path\deploy.json
 ```
+
+>Note: The device firmware has to support updating its configuration. With older firmware `nanoff` reports that it doesn't, and the firmware has to be updated first.
 
 The JSON file can contain various optional configurations:
 
@@ -1075,6 +1097,32 @@ Sometimes that's not possible because of the differences and variations on the t
 This doesn't necessarily mean that the firmware won't work so should be taken as advice only.
 
 To disable this validation add the `nofitcheck` keyword to the `flash` command line.
+
+### Progress for other tools
+
+Add `progress json` to `flash` or `deploy` when another tool runs `nanoff`. stdout then carries only JSON, one object per line, and the usual text goes to stderr.
+
+```console
+nanoff flash serialport COM31 mcuboot progress json
+```
+
+```json
+{"v":1,"event":"stage","stage":"download","target":"ORGPAL_PALTHREE"}
+{"v":1,"event":"progress","stage":"upload","percent":42,"bytesSent":1000,"totalBytes":2400}
+{"v":1,"event":"result","exitCode":0,"code":"OK","message":"","serialPort":"COM11"}
+```
+
+| Field | Description |
+| --- | --- |
+| `v` | Version of this format. |
+| `event` | `stage` when a step starts, `progress` within a step, `result` at the end. |
+| `stage` | `detect`, `download`, `reboot`, `findPort`, `upload` or `reset`. Not every command goes through all of them. |
+| `percent`, `bytesSent`, `totalBytes` | Upload progress of an MCUboot image. |
+| `message` | On `progress`, a text from the update of a nanoBooter device, which has no percentage. On `result`, details of a failure. |
+| `exitCode`, `code` | The [exit code](#exit-codes), as number and name. |
+| `serialPort` | On `result` of an MCUboot operation, the port the device was last reached at. It can differ from the one given. |
+
+Stages and progress are reported for MCUboot uploads and for the CLR update of a nanoBooter device. `result` is always the last line, failures included. An invalid command line gives only the process exit code.
 
 ### Tool output verbosity
 

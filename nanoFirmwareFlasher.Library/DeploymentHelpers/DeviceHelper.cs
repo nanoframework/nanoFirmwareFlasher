@@ -35,14 +35,18 @@ namespace nanoFramework.Tools.FirmwareFlasher.DeploymentHelpers
             int retryCount = 0;
 
             serialDebugClient = PortBase.CreateInstanceForSerial(false);
+            NanoDeviceOperations.DisableMcubootSmpProbe(serialDebugClient);
 
             try
             {
-                serialDebugClient.AddDevice(serialPort);
-
-                device = serialDebugClient.NanoFrameworkDevices[0];
+                device = serialDebugClient.AddDevice(serialPort);
             }
             catch (Exception)
+            {
+                // reported below
+            }
+
+            if (device is null)
             {
                 OutputWriter.ForegroundColor = ConsoleColor.Red;
                 OutputWriter.WriteLine($"Error connecting to nanoDevice on {serialPort} for deployment.");
@@ -164,7 +168,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.DeploymentHelpers
                     await Task.Run(delegate
                     {
                         // already running nanoCLR try rebooting the CLR
-                        device.DebugEngine.RebootDevice(RebootOptions.ClrOnly);
+                        device.RebootDevice(RebootOptions.ClrOnly);
                     });
                 }
 
