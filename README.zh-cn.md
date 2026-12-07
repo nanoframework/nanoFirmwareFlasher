@@ -348,18 +348,9 @@ nanoff --listtargets --platform rpi_pico
 
 在 `flash`、`deploy` 和 `list images` 命令中添加 `mcuboot` 关键字即切换到 MCUboot 模式，且必须指定 `serialport`。
 
-### imgtool 要求
+### 镜像签名
 
-签名镜像需要 `imgtool`（MCUboot Python 包的一部分）。通过 pip 安装：
-
-```console
-pip install imgtool
-```
-
-`imgtool` 必须在 PATH 中可用，或者可以通过 `python -m imgtool` 调用。nanoff 会自动搜索这两种方式。
-
-> [!NOTE]
-> `imgtool` 作为外部进程（Python）运行，且仅在使用 `signkey` 和 `keys` 命令时运行：上传已签名的镜像不会运行任何外部程序。Windows Defender、Smart App Control 或 AppLocker 等安全软件可能会阻止它。如遇此情况，请允许 `imgtool`/`python` 运行，或预先（例如在构建机器上）签名镜像，然后在不使用 `signkey` 的情况下上传。
+签名功能内置于 nanoff（使用 [McuImageSigner](https://github.com/josesimoes/McuImageSigner) 库），无需安装其他任何工具。签名密钥必须是未加密的 ECDSA P-256 PEM 密钥。
 
 ### 密钥管理（`keys`）
 
@@ -370,6 +361,8 @@ pip install imgtool
 ```console
 nanoff keys generate my-signing-key.pem
 ```
+
+已存在的文件永远不会被覆盖：请使用其他文件名，或先删除该文件。
 
 #### 将公钥提取为 C 源文件
 
@@ -426,7 +419,7 @@ nanoff flash serialport COM31 image "C:\fw\nanoCLR-signed.bin" mcuboot secondary
 
 ### 签名选项
 
-提供 `signkey` 时，nanoff 在上传前使用 `imgtool sign` 对镜像签名。当您的 MCUboot 分区布局与标准 nanoFramework 配置不同时，请覆盖默认值。数值可以是十进制或十六进制（`0x` 前缀），且仅在指定 `signkey` 时有效：
+提供 `signkey` 时，nanoff 在上传前对镜像签名。当您的 MCUboot 分区布局与标准 nanoFramework 配置不同时，请覆盖默认值。数值可以是十进制或十六进制（`0x` 前缀），且仅在指定 `signkey` 时有效：
 
 | 关键字 | 默认值 | 描述 |
 | --- | --- | --- |
@@ -479,7 +472,7 @@ Image 0 Slot 1  version=1.3.0.0  hash=ef567890...  [pending, bootable]
 | --- | --- | --- |
 | `mcuboot` | `flash`、`deploy`、`list` | 目标设备运行 MCUboot，通过 SMP 传输上传镜像。需要 `serialport`。 |
 | `image <路径>` | `flash` / `deploy` | `flash`：作为 MCUboot Image 0（CLR）上传；`deploy`：作为 MCUboot Image 1（部署程序集）上传。 |
-| `signkey <路径>` | `flash`、`deploy`、`keys` | PEM 签名密钥路径。上传前使用 `imgtool` 签名镜像；`keys getpub` 时为要提取公钥的密钥。 |
+| `signkey <路径>` | `flash`、`deploy`、`keys` | PEM 签名密钥路径。上传前签名镜像；`keys getpub` 时为要提取公钥的密钥。 |
 | `secondaryslot` | `flash`、`deploy` | 仅用于开发。将镜像上传到次槽而非主槽。 |
 | `slotsize <字节>` | `flash`、`deploy` | 镜像槽大小（默认 `0x100000`）。 |
 | `headersize <字节>` | `flash`、`deploy` | MCUboot 镜像头大小（默认 `0x200`）。 |

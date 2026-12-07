@@ -349,12 +349,6 @@ namespace nanoFramework.Tools.FirmwareFlasher
         ////////////////////////////
 
         /// <summary>
-        /// imgtool not found on PATH or bundled location.
-        /// </summary>
-        [Display(Name = "imgtool not found. Install it with 'pip install imgtool' or place it in the tools/imgtool folder.")]
-        E10001 = 10001,
-
-        /// <summary>
         /// Image signing failed.
         /// </summary>
         [Display(Name = "MCUboot image signing failed.")]
@@ -363,13 +357,13 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// <summary>
         /// Invalid MCUboot image header.
         /// </summary>
-        [Display(Name = "Invalid MCUboot image header. Make sure the image was signed with imgtool.")]
+        [Display(Name = "Invalid MCUboot image header. Make sure the image is a signed MCUboot image.")]
         E10003 = 10003,
 
         /// <summary>
-        /// imgtool key generation failed.
+        /// Signing key operation failed.
         /// </summary>
-        [Display(Name = "imgtool key generation failed.")]
+        [Display(Name = "MCUboot signing key operation failed.")]
         E10004 = 10004,
 
         /// <summary>

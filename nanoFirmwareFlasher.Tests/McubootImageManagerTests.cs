@@ -39,8 +39,7 @@ namespace nanoFirmwareFlasher.Tests
         private static McubootImageManager CreateManager(int slotSize = SlotSize)
             => new McubootImageManager(
                 signingKeyPath: "test-key.pem",
-                slotSize: slotSize,
-                imgtoolPath: "imgtool"); // skip auto-detect in ctor
+                slotSize: slotSize);
 
         [TestMethod]
         public void ValidateImage_ValidHeader_IsValidTrue()

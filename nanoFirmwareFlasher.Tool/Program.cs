@@ -529,11 +529,6 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     _exitCode = imageManager.ExtractPublicKey(o.SignKey, o.GetPub);
                 }
             }
-            catch (ImgtoolNotFoundException)
-            {
-                // the exit code description already carries the installation hint
-                _exitCode = ExitCodes.E10001;
-            }
             catch (Exception ex)
             {
                 NanoTelemetry.TrackException(ex, "keys");
@@ -972,7 +967,6 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 await RunManagerAsync(
                     new McubootManager(o, _verbosityLevel),
                     ExitCodes.E10005,
-                    (typeof(ImgtoolNotFoundException), ExitCodes.E10001, false),
                     (typeof(McubootImageException), ExitCodes.E10002, true),
                     (typeof(McumgrProtocolException), ExitCodes.E10010, true),
                     (typeof(McumgrTimeoutException), ExitCodes.E10007, true));
