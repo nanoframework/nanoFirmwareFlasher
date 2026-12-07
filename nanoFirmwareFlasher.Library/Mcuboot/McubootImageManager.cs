@@ -3,6 +3,8 @@
 
 using System;
 using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using McuImageSigner;
 
@@ -173,6 +175,28 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
             }
 
             return info;
+        }
+
+        /// <summary>
+        /// Checks an image against the hash read from it with <see cref="TryGetImageHash"/>.
+        /// </summary>
+        /// <returns><see langword="true"/> if the header, payload and protected TLVs have that SHA-256.</returns>
+        internal static bool IsImageHashValid(
+            byte[] signedImageBytes,
+            byte[] hash)
+        {
+            long hashedSize = (long)BitConverter.ToUInt16(signedImageBytes, 8)
+                + BitConverter.ToUInt32(signedImageBytes, 12)
+                + BitConverter.ToUInt16(signedImageBytes, 10);
+
+            if (hashedSize > signedImageBytes.Length)
+            {
+                return false;
+            }
+
+            using SHA256 sha = SHA256.Create();
+
+            return sha.ComputeHash(signedImageBytes, 0, (int)hashedSize).SequenceEqual(hash);
         }
 
         /// <summary>

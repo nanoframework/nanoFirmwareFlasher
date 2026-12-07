@@ -540,7 +540,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     }
 
                     // get the version form the file name
-                    string pattern = $@"(\d+\.\d+\.\d+)(\.\d+|-.+)(?=\{extension})";
+                    string pattern = $@"(\d+\.\d+\.\d+)(\.\d+|-.+?)(?=(-preview)?\{extension}$)";
                     MatchCollection match = Regex.Matches(fwFileName, pattern, RegexOptions.IgnoreCase);
 
                     // set property

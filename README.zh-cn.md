@@ -374,7 +374,7 @@ nanoff keys getpub root-pub-key.c signkey my-signing-key.pem
 
 ### ESP32 首次烧录
 
-首次为 ESP32 设备烧录 MCUboot 时，会下载 MCUboot 固件包（bootloader、分区表和 nanoCLR 镜像），并通过标准 ESP32 串行 bootloader 烧录。当使用 `target` 并指定 `mcuboot`，且设备尚未运行 MCUboot 时自动完成；如果设备已运行 MCUboot，则改为通过 SMP 上传 `image` 指定的 CLR 镜像。
+首次为 ESP32 设备烧录 MCUboot 时，会下载 MCUboot 固件包（bootloader、分区表和 nanoCLR 镜像），并通过标准 ESP32 串行 bootloader 烧录。当使用 `target` 并指定 `mcuboot`，且设备尚未运行 MCUboot 时自动完成；如果设备已运行 MCUboot，则改为通过 SMP 更新：使用下载的固件，或 `image` 指定的 CLR 镜像。
 
 ```console
 nanoff flash target ESP32_GENERIC serialport COM31 mcuboot
@@ -382,7 +382,7 @@ nanoff flash target ESP32_GENERIC serialport COM31 mcuboot
 
 ### 通过 SMP 进行现场更新
 
-设备运行 MCUboot 后，后续更新使用 SMP 串行传输。设备必须处于 MCUboot 串行恢复模式（bootloader 已启用串行 SMP）。
+设备运行 MCUboot 后，后续更新使用 SMP 串行传输。设备可以正在运行 nanoCLR，也可以已经处于 MCUboot 串行恢复模式（bootloader 已启用串行 SMP）；正在运行的设备由 `nanoff` 切换到串行恢复模式。
 
 nanoFramework MCUboot 目标设备使用**双镜像布局**，由命令（verb）决定上传到哪个镜像：
 
@@ -390,6 +390,26 @@ nanoFramework MCUboot 目标设备使用**双镜像布局**，由命令（verb�
 | --- | --- | --- |
 | **Image 0** | nanoCLR 二进制 | `nanoff flash ... image <路径> mcuboot` |
 | **Image 1** | 托管部署程序集 | `nanoff deploy ... image <路径> mcuboot` |
+
+#### 更新正在运行设备的 CLR
+
+不指定 `image` 时，`nanoff` 下载为所连接设备发布的固件，并上传其中已签名的 nanoCLR 镜像：
+
+```console
+nanoff flash serialport COM31 mcuboot
+```
+
+执行过程：
+
+1. 设备报告其目标名称，用于选择固件包。如果同时指定了 `target` 且两者不一致，则不执行任何操作。如果处于串行恢复模式的旧版 bootloader 未报告名称，请用 `target` 指定。
+2. 固件包来自在线仓库或本地缓存。`fwversion`、`preview` 和 `fromarchive`/`archivepath` 与其他更新方式相同。
+3. 如果设备已在运行该版本，则保持不变。处于串行恢复模式的设备总是会更新。
+4. 设备重启进入串行恢复模式。`nanoff` 在原串行端口以及期间新出现且目标名称相同的端口上查找设备。
+5. 上传镜像并复位设备。
+
+使用 `image` 上传本地文件时，第 1 步和第 4 步同样适用。
+
+普通的 `nanoff flash serialport COM31` 只更新使用 nanoBooter 的设备；对于使用 MCUboot 的设备，它会停止并要求添加 `mcuboot`。
 
 #### 上传预签名 CLR 镜像
 
@@ -463,8 +483,8 @@ Image 0 Slot 1  version=1.3.0.0  hash=ef567890...  [pending, bootable]
 | 设备 | 命令 | 使用的更新路径 |
 | --- | --- | --- |
 | ESP32，未安装 MCUboot | `flash target ... mcuboot` | 通过 ESP32 串行 bootloader 首次烧录 |
-| ESP32，运行 MCUboot | `flash ... image <路径> mcuboot` | SMP 串行传输 |
-| 其他运行 MCUboot 的目标 | `flash ... image <路径> mcuboot` | SMP 串行传输 |
+| 任何运行 MCUboot 的目标 | `flash ... mcuboot` | 下载的固件，通过 SMP |
+| 任何运行 MCUboot 的目标 | `flash ... image <路径> mcuboot` | 本地镜像，通过 SMP |
 
 ### MCUboot / SMP 关键字参考
 
@@ -480,6 +500,32 @@ Image 0 Slot 1  version=1.3.0.0  hash=ef567890...  [pending, bootable]
 | `images` | `list` | 通过 SMP 列出 MCUboot 主槽和次槽中的镜像。需要 `mcuboot` 和 `serialport`。 |
 | `generate <路径>` | `keys` | 生成新的 ECDSA P-256 签名密钥并写入路径。 |
 | `getpub <路径>` | `keys` | 从 `signkey` 提取公钥为 C 源文件。 |
+
+### 供其他工具使用的进度输出
+
+当其他工具运行 `nanoff` 时，可在 `flash` 或 `deploy` 中添加 `progress json`。此时 stdout 只输出 JSON（每行一个对象），常规文本输出到 stderr。
+
+```console
+nanoff flash serialport COM31 mcuboot progress json
+```
+
+```json
+{"v":1,"event":"stage","stage":"download","target":"ORGPAL_PALTHREE"}
+{"v":1,"event":"progress","stage":"upload","percent":42,"bytesSent":1000,"totalBytes":2400}
+{"v":1,"event":"result","exitCode":0,"code":"OK","message":"","serialPort":"COM11"}
+```
+
+| 字段 | 描述 |
+| --- | --- |
+| `v` | 此格式的版本。 |
+| `event` | 步骤开始时为 `stage`，步骤进行中为 `progress`，结束时为 `result`。 |
+| `stage` | `detect`、`download`、`reboot`、`findPort`、`upload` 或 `reset`。并非每个命令都经历全部步骤。 |
+| `percent`、`bytesSent`、`totalBytes` | MCUboot 镜像的上传进度。 |
+| `message` | 在 `progress` 中为 nanoBooter 设备更新时的文本（没有百分比）；在 `result` 中为失败详情。 |
+| `exitCode`、`code` | 退出代码的数值和名称。 |
+| `serialPort` | MCUboot 操作的 `result` 中，指定的端口，或在串行恢复模式下找到设备的端口。不表示该端口上有设备应答。 |
+
+MCUboot 上传和 nanoBooter 设备的 CLR 更新会报告步骤与进度。`result` 总是最后一行（失败时也一样），包括关键字组合无效的情况（例如缺少 `serialport`），此时 `exitCode` 为 9000。无法解析的命令行（例如未知关键字），或 `progress` 的值不是 `json` 时，不会输出任何 JSON：请检查进程退出代码。
 
 ## 普通连接使用示例
 

@@ -131,6 +131,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // force clean-up
             _nanoDeviceOperations?.Dispose();
 
+            ProgressReporter.Complete(_exitCode, _extraMessage);
+
             return CompleteRun(commandActivity, _exitCode);
         }
 
@@ -220,6 +222,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 "nanoff flash platform esp32 serialport COM31 masserase",
                 "nanoff flash serialport COM9 image C:\\nf-interpreter\\build\\nanoclr.bin",
                 "nanoff flash serialport COM31 image nanoCLR.bin mcuboot signkey my-signing-key.pem",
+                "nanoff flash serialport COM31 mcuboot progress json",
             },
             [typeof(DeployOptions)] = new[]
             {
@@ -393,6 +396,13 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// </summary>
         private static async Task RunVerbOptionsAsync<T>(T o, Func<T, Options> toLegacyOptions, Func<T, string> validate = null) where T : VerbOptionsBase
         {
+            // before anything else is written, so that nothing but JSON reaches stdout
+            if (o is IProgressOptions { Progress: not null } progressOptions
+                && VerbOptionsBase.ValidateProgress(progressOptions.Progress) == null)
+            {
+                ProgressReporter.Start();
+            }
+
             try
             {
                 _verbosityLevel = o.GetVerbosityLevel();
@@ -961,8 +971,10 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // that one goes through the ESP32 manager, which provisions MCUboot on first use.
             // This has to be handled before the platform guessing below, which would take a plain
             // serial port as an ESP32 device and connect to it through its ROM bootloader.
+            // an ESP32 that already runs MCUboot is updated like any other MCUboot device
             if (o.McubootTarget
-                && !(o.Update && o.Platform == SupportedPlatform.esp32))
+                && (!(o.Update && o.Platform == SupportedPlatform.esp32)
+                    || McubootRecovery.IsMcubootDevice(new McubootDeviceAccess(), o.SerialPort)))
             {
                 await RunManagerAsync(
                     new McubootManager(o, _verbosityLevel),

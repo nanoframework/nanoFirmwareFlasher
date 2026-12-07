@@ -61,6 +61,13 @@ The CLI uses a **verb + bare keyword** syntax (`nanoff flash target ESP32_PSRAM_
 
 Adding a CLI option therefore means touching the verb class, the mapper, and (if new) the legacy `Options` field read by the manager. `VerbTokenizerTests`, `VerbOptionsTests` and `VerbOptionsMapperTests` cover this pipeline. `README.md` documents every verb and keyword with examples and must be updated along with CLI changes.
 
+### MCUboot update flow
+`flash`/`deploy ... mcuboot` go to `McubootManager` (Tool). It probes SMP, else connects over Wire Protocol, cross-checks the reported target name against `target`, gets the image (local file, or `McubootFirmware` for `flash` without `image`) **before** rebooting, switches a running device to serial recovery and follows it to its recovery port (`McubootRecovery`), then uploads. Serial port access goes through `IMcubootDeviceAccess`, so the flow is tested with fakes (`McubootUpdateFlowTests`).
+
+Other tools (e.g. the Visual Studio extension) run `nanoff` with `progress json` instead of referencing the library. `ProgressReporter` (Tool) writes the JSON lines to stdout and sends everything else to stderr. The format is documented in the README and consumed by other tools: keep changes backwards compatible or bump `v`.
+
+The library depends on a prerelease `nanoFramework.Tools.Debugger.Net` (3.0), needed for MCUboot detection and the configuration storage API.
+
 ### Output
 All output goes through the `OutputWriter` static class, which uses `AsyncLocal<IOutputWriter>` to support per-test output redirection. Never write directly to `Console`; use `OutputWriter.Write()` / `OutputWriter.WriteLine()`.
 

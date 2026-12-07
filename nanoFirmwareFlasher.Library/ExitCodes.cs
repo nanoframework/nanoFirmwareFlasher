@@ -475,9 +475,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
         E10024 = 10024,
 
         /// <summary>
-        /// Update bundle: SHA-256 TLV missing or not matching the image.
+        /// SHA-256 TLV of an image missing or not matching the image.
         /// </summary>
-        [Display(Name = "Update bundle: image SHA-256 TLV missing or not matching the image contents.")]
+        [Display(Name = "Image SHA-256 TLV missing or not matching the image contents.")]
         E10025 = 10025,
 
         /// <summary>
@@ -497,6 +497,36 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// </summary>
         [Display(Name = "Update bundle: images too large for a bundle (2 GB at most).")]
         E10028 = 10028,
+
+        /// <summary>
+        /// The firmware package doesn't carry a signed MCUboot nanoCLR image.
+        /// </summary>
+        [Display(Name = "The firmware package for this target doesn't have a signed MCUboot nanoCLR image.")]
+        E10029 = 10029,
+
+        /// <summary>
+        /// The requested target doesn't match the one reported by the device.
+        /// </summary>
+        [Display(Name = "The target reported by the device doesn't match the requested one.")]
+        E10030 = 10030,
+
+        /// <summary>
+        /// The device uses MCUboot, so it can't be updated through nanoBooter.
+        /// </summary>
+        [Display(Name = "The device uses MCUboot. Add 'mcuboot' to the command to update it.")]
+        E10031 = 10031,
+
+        /// <summary>
+        /// The device can't be switched to MCUboot serial recovery.
+        /// </summary>
+        [Display(Name = "Couldn't switch the device to MCUboot serial recovery.")]
+        E10032 = 10032,
+
+        /// <summary>
+        /// No serial port answered as the rebooted device in MCUboot serial recovery.
+        /// </summary>
+        [Display(Name = "The device didn't show up in MCUboot serial recovery.")]
+        E10033 = 10033,
 
         ////////////////////////////////
         // Application general Errors //

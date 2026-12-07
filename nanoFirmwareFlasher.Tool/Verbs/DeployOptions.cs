@@ -11,7 +11,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
     /// deployment package, to a device that is already running nanoFramework.
     /// </summary>
     [Verb("deploy", HelpText = "Deploy an application image, or a file/network deployment package, to a device.")]
-    public class DeployOptions : VerbOptionsBase
+    public class DeployOptions : VerbOptionsBase, IProgressOptions
     {
         [Option(
             "target",
@@ -103,12 +103,26 @@ namespace nanoFramework.Tools.FirmwareFlasher
             HelpText = "Upload the image to the MCUboot secondary slot instead of the primary one, and mark it to be swapped in on next reset (MCUboot only).")]
         public bool SecondarySlot { get; set; }
 
+        [Option(
+            "progress",
+            Required = false,
+            Default = null,
+            HelpText = "Use 'progress json' to get progress and the result as JSON lines on stdout, for other tools to consume. Everything else goes to stderr.")]
+        public string Progress { get; set; }
+
         /// <summary>
         /// Validates early constraints for the <c>deploy</c> verb.
         /// </summary>
         /// <returns><see langword="null"/> if valid, or an error message describing the constraint violation.</returns>
         public static string Validate(DeployOptions o)
         {
+            string progressError = ValidateProgress(o.Progress);
+
+            if (progressError != null)
+            {
+                return progressError;
+            }
+
             string mcubootError = ValidateMcubootUpload(o.Mcuboot, o.SerialPort, o.SignKey, o.SlotSize, o.HeaderSize, o.WriteAlign, o.SecondarySlot);
 
             if (mcubootError != null)

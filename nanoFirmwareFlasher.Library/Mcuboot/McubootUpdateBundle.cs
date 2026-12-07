@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
@@ -410,14 +409,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
                 return ExitCodes.E10025;
             }
 
-            byte[] actual;
-
-            using (SHA256 sha = SHA256.Create())
-            {
-                actual = sha.ComputeHash(signed, 0, (int)hashedSize);
-            }
-
-            if (!AreEqual(actual, hash))
+            if (!McubootImageManager.IsImageHashValid(signed, hash))
             {
                 errorDetail = $"{path}: SHA-256 doesn't match the image contents.";
                 return ExitCodes.E10025;
@@ -631,25 +623,6 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
             }
 
             return true;
-        }
-
-        private static bool AreEqual(
-            byte[] a,
-            byte[] b)
-        {
-            if (a.Length != b.Length)
-            {
-                return false;
-            }
-
-            int diff = 0;
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                diff |= a[i] ^ b[i];
-            }
-
-            return diff == 0;
         }
 
         /// <summary>

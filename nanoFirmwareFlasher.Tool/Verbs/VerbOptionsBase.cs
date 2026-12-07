@@ -181,5 +181,18 @@ namespace nanoFramework.Tools.FirmwareFlasher
             result = parsed;
             return true;
         }
+
+        internal static string ValidateProgress(string progress) =>
+            progress is null || string.Equals(progress, "json", System.StringComparison.OrdinalIgnoreCase)
+                ? null
+                : "progress only supports 'json'.";
+    }
+
+    /// <summary>
+    /// Verbs that can report their progress in a machine readable format.
+    /// </summary>
+    internal interface IProgressOptions
+    {
+        string Progress { get; }
     }
 }

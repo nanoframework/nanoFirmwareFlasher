@@ -15,7 +15,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
     /// <summary>
     /// Manages MCUboot firmware update operations using the SMP serial transport (mcumgr protocol).
     /// Handles the image list query and the full upload lifecycle:
-    /// sign (if key provided) → upload → reset.
+    /// get the image (sign it if a key is provided, or download it) → switch the device to serial recovery
+    /// if it's running → upload → reset.
     /// </summary>
     public class McubootManager : IManager
     {
@@ -24,6 +25,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
         private const int AccessSerialPortTimeout = 3000;
         // MCUboot serial transport uses 115200 by default; different from flash baud rate
         private const int SmpBaudRate = 115200;
+        // the device watcher of an IDE may be probing the port of a device that just rebooted
+        private const int RecoveryPortTimeout = 20_000;
+        private string _serialPort;
 
         /// <summary>
         /// Creates a new <see cref="McubootManager"/>.
@@ -34,6 +38,16 @@ namespace nanoFramework.Tools.FirmwareFlasher
             _verbosity = verbosity;
         }
 
+        /// <summary>
+        /// Access to the serial ports.
+        /// </summary>
+        internal IMcubootDeviceAccess DeviceAccess { get; set; } = new McubootDeviceAccess();
+
+        /// <summary>
+        /// How long to wait for a rebooted device to show up in serial recovery.
+        /// </summary>
+        internal TimeSpan RecoveryTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
         /// <inheritdoc/>
         public async Task<ExitCodes> ProcessAsync()
         {
@@ -42,22 +56,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 return ExitCodes.E6001;
             }
 
-            ExitCodes result;
-            using (var access = GlobalExclusiveDeviceAccess.TryGet(_options.SerialPort, AccessSerialPortTimeout))
-            {
-                if (access is null)
-                {
-                    return ExitCodes.E6002;
-                }
+            _serialPort = _options.SerialPort;
+            ProgressReporter.SerialPort(_serialPort);
 
-                result = await DoProcessAsync();
-            }
-
-            return result;
-        }
-
-        private async Task<ExitCodes> DoProcessAsync()
-        {
             if (_options.ListMcuImages)
             {
                 return await RunWithClientAsync(ListImagesAsync);
@@ -71,8 +72,17 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// </summary>
         private async Task<ExitCodes> RunWithClientAsync(Func<McumgrClient, Task<ExitCodes>> operation)
         {
+            using var access = GlobalExclusiveDeviceAccess.TryGet(
+                _serialPort,
+                _options.ListMcuImages ? AccessSerialPortTimeout : RecoveryPortTimeout);
+
+            if (access is null)
+            {
+                return ExitCodes.E6002;
+            }
+
             using (var client = new McumgrClient(
-                _options.SerialPort,
+                _serialPort,
                 SmpBaudRate,
                 verbosity: _verbosity))
             {
@@ -82,10 +92,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 }
                 catch (Exception ex)
                 {
-                    OutputWriter.ForegroundColor = ConsoleColor.Red;
-                    OutputWriter.WriteLine($"Failed to open SMP connection on {_options.SerialPort}: {ex.Message}");
-                    OutputWriter.ForegroundColor = ConsoleColor.White;
-                    return ExitCodes.E10005;
+                    return Fail(ExitCodes.E10005, $"Failed to open SMP connection on {_serialPort}: {ex.Message}");
                 }
 
                 await NegotiateTransportParametersAsync(client);
@@ -180,12 +187,12 @@ namespace nanoFramework.Tools.FirmwareFlasher
             bool imageIsClr = !string.IsNullOrEmpty(_options.ClrFile);
             bool imageIsDeploy = !string.IsNullOrEmpty(_options.DeploymentImage);
 
-            if (!imageIsClr && !imageIsDeploy)
+            // 'flash' without an image updates the CLR with the firmware published for the device's target
+            bool download = !imageIsClr && !imageIsDeploy && _options.Update;
+
+            if (!imageIsClr && !imageIsDeploy && !download)
             {
-                OutputWriter.ForegroundColor = ConsoleColor.Red;
-                OutputWriter.WriteLine("No image specified. Use 'flash ... image <file> mcuboot' to upload a CLR image (MCUboot Image 0) or 'deploy ... image <file> mcuboot' to upload a deployment image (MCUboot Image 1).");
-                OutputWriter.ForegroundColor = ConsoleColor.White;
-                return ExitCodes.E10003;
+                return Fail(ExitCodes.E10003, "No image specified. Use 'flash ... image <file> mcuboot' to upload a CLR image (MCUboot Image 0) or 'deploy ... image <file> mcuboot' to upload a deployment image (MCUboot Image 1).");
             }
 
             if (imageIsClr && imageIsDeploy)
@@ -196,69 +203,154 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 return ExitCodes.E9000;
             }
 
-            string imagePath = imageIsClr ? _options.ClrFile : _options.DeploymentImage;
-            int imageIndex = GetImageIndex(_options);
+            string imagePath = imageIsDeploy ? _options.DeploymentImage : _options.ClrFile;
+            int imageIndex = GetImageIndex(imageIsDeploy, _options.SecondarySlot);
 
             StringBuilder imageLabel = new StringBuilder();
-            if (imageIsClr)
-            {
-                imageLabel.Append("CLR image");
-            }
-            else
-            {
-                imageLabel.Append("deployment image");
-            }
+            imageLabel.Append(imageIsDeploy ? "deployment image" : "CLR image");
 
             if(_options.SecondarySlot)
             {
                 imageLabel.Append(" @ secondary slot");
             }
 
-            if (!File.Exists(imagePath))
-            {
-                OutputWriter.ForegroundColor = ConsoleColor.Red;
-                OutputWriter.WriteLine($"Image file not found: {imagePath}");
-                OutputWriter.ForegroundColor = ConsoleColor.White;
-                return ExitCodes.E10003;
-            }
+            byte[] imageBytes = null;
+            byte[] imageHash = null;
 
-            if (!string.IsNullOrEmpty(_options.SigningKeyPath))
+            // check a local image before touching the device
+            if (!download)
             {
-                ExitCodes signResult = SignImage(ref imagePath);
-                if (signResult != ExitCodes.OK)
+                ExitCodes loadResult = LoadImage(imagePath, out imageBytes, out imageHash);
+
+                if (loadResult != ExitCodes.OK)
                 {
-                    return signResult;
+                    return loadResult;
                 }
             }
 
-            byte[] imageBytes;
-            try
+            // held until the device is in serial recovery, nothing else should talk to it meanwhile
+            using (var access = GlobalExclusiveDeviceAccess.TryGet(_serialPort, RecoveryPortTimeout))
             {
-                imageBytes = File.ReadAllBytes(imagePath);
-            }
-            catch (Exception ex)
-            {
-                OutputWriter.ForegroundColor = ConsoleColor.Red;
-                OutputWriter.WriteLine($"Failed to read image file: {ex.Message}");
-                OutputWriter.ForegroundColor = ConsoleColor.White;
-                return ExitCodes.E10003;
+                if (access is null)
+                {
+                    return ExitCodes.E6002;
+                }
+
+                ProgressReporter.Stage("detect");
+
+                McubootRecoveryDevice recoveryDevice = DeviceAccess.ProbeRecovery(_serialPort);
+
+                // disposed before the upload, so the port is free by then
+                using (IMcubootRunningDevice runningDevice = recoveryDevice is null ? DeviceAccess.ConnectRunning(_serialPort) : null)
+                {
+                    if (recoveryDevice is null && runningDevice is null)
+                    {
+                        if (download)
+                        {
+                            return Fail(ExitCodes.E10005, $"No device answered on {_serialPort}.");
+                        }
+
+                        // carry on and let the upload report what's wrong: the bootloader may just be slow to answer
+                    }
+
+                    if (runningDevice is { HasMcuboot: false })
+                    {
+                        return Fail(ExitCodes.E10032, $"The device on {_serialPort} doesn't report using MCUboot.");
+                    }
+
+                    string deviceTarget = recoveryDevice?.TargetName ?? runningDevice?.TargetName;
+
+                    if (deviceTarget != null
+                        && !string.IsNullOrEmpty(_options.TargetName)
+                        && !McubootRecovery.IsSameTarget(deviceTarget, _options.TargetName))
+                    {
+                        return Fail(ExitCodes.E10030, $"The device is a '{deviceTarget}', not a '{_options.TargetName}'.");
+                    }
+
+                    if (download)
+                    {
+                        string target = deviceTarget ?? _options.TargetName;
+
+                        if (string.IsNullOrEmpty(target))
+                        {
+                            return Fail(ExitCodes.E9000, "The device doesn't report its target name. Specify it with 'target'.");
+                        }
+
+                        ProgressReporter.Stage("download", target);
+
+                        var firmware = new McubootFirmware(target, _options.FwVersion, _options.Preview)
+                        {
+                            Verbosity = _verbosity
+                        };
+
+                        ExitCodes downloadResult = await firmware.DownloadSignedClrAsync(
+                            _options.FromFwArchive ? _options.FwArchivePath : null);
+
+                        if (downloadResult != ExitCodes.OK)
+                        {
+                            return downloadResult;
+                        }
+
+                        imageBytes = firmware.SignedClrImage;
+                        imageHash = firmware.SignedClrHash;
+
+                        // the image header has the version the device reports, the package name of a preview doesn't
+                        if (runningDevice != null && runningDevice.ClrVersion == McubootUpdateBundle.GetVersion(imageBytes))
+                        {
+                            OutputWriter.ForegroundColor = ConsoleColor.Yellow;
+                            OutputWriter.WriteLine("Nothing to update as device is already running the requested version.");
+                            OutputWriter.ForegroundColor = ConsoleColor.White;
+
+                            return ExitCodes.OK;
+                        }
+                    }
+
+                    if (runningDevice != null)
+                    {
+                        string[] portsBefore = DeviceAccess.GetPortNames();
+
+                        ProgressReporter.Stage("reboot");
+
+                        if (_verbosity >= VerbosityLevel.Normal)
+                        {
+                            OutputWriter.WriteLine("Switching device to MCUboot serial recovery...");
+                        }
+
+                        if (!runningDevice.RebootToRecovery())
+                        {
+                            return Fail(ExitCodes.E10032, "The device rejected the request to reboot into MCUboot serial recovery.");
+                        }
+
+                        // free the port, the same one may be used by the bootloader
+                        runningDevice.Dispose();
+
+                        ProgressReporter.Stage("findPort");
+
+                        McubootRecoveryDevice found = McubootRecovery.FindRecoveryDevice(
+                            DeviceAccess,
+                            _serialPort,
+                            portsBefore,
+                            deviceTarget,
+                            RecoveryTimeout,
+                            TimeSpan.FromMilliseconds(500));
+
+                        if (found is null)
+                        {
+                            return Fail(ExitCodes.E10033, $"No '{deviceTarget}' showed up in MCUboot serial recovery. If it uses another serial port for it, run the command again with that port.");
+                        }
+
+                        _serialPort = found.PortName;
+                        ProgressReporter.SerialPort(_serialPort);
+
+                        if (_verbosity >= VerbosityLevel.Normal)
+                        {
+                            OutputWriter.WriteLine($"Device is in serial recovery on {_serialPort}.");
+                        }
+                    }
+                }
             }
 
-            // An image landing in a secondary slot has to be marked pending afterwards, which takes its hash.
-            // Check for it before uploading, so an unsigned image isn't left behind in the slot.
-            byte[] imageHash = null;
-
-            if (_options.SecondarySlot
-                && !McubootImageManager.TryGetImageHash(imageBytes, out imageHash))
-            {
-                OutputWriter.ForegroundColor = ConsoleColor.Red;
-                OutputWriter.WriteLine(
-                    "Could not read the SHA-256 hash from the image, so it cannot be marked for swap. "
-                    + "Only signed MCUboot images can be placed in a secondary slot.");
-                OutputWriter.ForegroundColor = ConsoleColor.White;
-
-                return ExitCodes.E10022;
-            }
+            ProgressReporter.Stage("upload");
 
             return await RunWithClientAsync(client => UploadImageToClientAsync(
                 client,
@@ -266,6 +358,61 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 imageHash,
                 imageIndex,
                 imageLabel.ToString()));
+        }
+
+        // signs the image if requested and reads it, along with the hash needed to mark it for swap
+        private ExitCodes LoadImage(string imagePath, out byte[] imageBytes, out byte[] imageHash)
+        {
+            imageBytes = null;
+            imageHash = null;
+
+            if (!File.Exists(imagePath))
+            {
+                return Fail(ExitCodes.E10003, $"Image file not found: {imagePath}");
+            }
+
+            if (!string.IsNullOrEmpty(_options.SigningKeyPath))
+            {
+                ExitCodes signResult = SignImage(ref imagePath);
+
+                if (signResult != ExitCodes.OK)
+                {
+                    return signResult;
+                }
+            }
+
+            try
+            {
+                imageBytes = File.ReadAllBytes(imagePath);
+            }
+            catch (Exception ex)
+            {
+                return Fail(ExitCodes.E10003, $"Failed to read image file: {ex.Message}");
+            }
+
+            // An image landing in a secondary slot has to be marked pending afterwards, which takes its hash.
+            // Check for it before uploading, so an unsigned image isn't left behind in the slot.
+            if (_options.SecondarySlot
+                && !McubootImageManager.TryGetImageHash(imageBytes, out imageHash))
+            {
+                return Fail(
+                    ExitCodes.E10022,
+                    "Could not read the SHA-256 hash from the image, so it cannot be marked for swap. "
+                    + "Only signed MCUboot images can be placed in a secondary slot.");
+            }
+
+            return ExitCodes.OK;
+        }
+
+        private static ExitCodes Fail(ExitCodes exitCode, string message)
+        {
+            OutputWriter.ForegroundColor = ConsoleColor.Red;
+            OutputWriter.WriteLine(message);
+            OutputWriter.ForegroundColor = ConsoleColor.White;
+
+            ProgressReporter.Error(message);
+
+            return exitCode;
         }
 
         // imageHash: to mark the image pending after the upload; null unless uploading to the secondary slot
@@ -293,6 +440,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // keeps the output ordered (Progress<T> marshals callbacks and can fire after completion).
             var uploadProgress = new SynchronousProgress<McumgrUploadProgress>(p =>
             {
+                ProgressReporter.Upload(p.PercentComplete, p.BytesSent, p.TotalBytes);
+
                 if (!normal)
                 {
                     return;
@@ -351,6 +500,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     return stateResult;
                 }
             }
+
+            ProgressReporter.Stage("reset");
 
             if (_verbosity >= VerbosityLevel.Normal)
             {
@@ -436,7 +587,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// </summary>
         private static void RewindStatusLines(int linesAbove)
         {
-            if (Console.IsOutputRedirected)
+            if (ProgressReporter.Enabled || Console.IsOutputRedirected)
             {
                 OutputWriter.WriteLine();
                 return;
@@ -509,16 +660,13 @@ namespace nanoFramework.Tools.FirmwareFlasher
         }
 
         /// <summary>
-        /// Get the image index to use for upload based on options.
+        /// Get the image index to use for upload.
         /// </summary>
-        /// <param name="options"></param>
-        /// <returns></returns>
         /// <remarks>
         /// This index is hardcoded based on the implementation of flash_area_id_from_direct_image() in the nanoCLR.
         /// Match the index to MCUboot\common\flash_map_extend.c
         /// </remarks>
-
-        private int GetImageIndex(Options options)
+        private static int GetImageIndex(bool isDeployment, bool secondarySlot)
         {
             // Direct-image id carried in the SMP upload "image" field. The numbering is fixed
             // by mcuboot core (bs_slot_info() advertises upload_image_id = image_index * 2 +
@@ -527,24 +675,13 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // (MCUboot/common/flash_map_extend.c):
             //   CLR        (Image 0): primary = 1, secondary = 2
             //   deployment (Image 1): primary = 3, secondary = 4
-            int directImageId;
-
-            if (options.ClrFile != null)
+            // MCUboot Image 0 is for the CLR image, Image 1 for the deployment image
+            if (isDeployment)
             {
-                // MCUboot Image 0 is for the CLR image
-                directImageId = options.SecondarySlot ? 2 : 1;
-            }
-            else if (options.DeploymentImage != null)
-            {
-                // MCUboot Image 1 is for the deployment image
-                directImageId = options.SecondarySlot ? 4 : 3;
-            }
-            else
-            {
-                throw new InvalidOperationException("No image specified in options.");
+                return secondarySlot ? 4 : 3;
             }
 
-            return directImageId;
+            return secondarySlot ? 2 : 1;
         }
     }
 }

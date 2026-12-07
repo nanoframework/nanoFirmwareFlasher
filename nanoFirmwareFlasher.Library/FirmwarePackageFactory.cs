@@ -22,7 +22,12 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// <exception cref="NotSupportedException">The command is not supported.</exception>
         public static FirmwarePackage GetFirmwarePackage(
             NanoDeviceBase nanoDevice,
-            string fwVersion)
+            string fwVersion) => GetFirmwarePackage(nanoDevice, fwVersion, false);
+
+        internal static FirmwarePackage GetFirmwarePackage(
+            NanoDeviceBase nanoDevice,
+            string fwVersion,
+            bool preview)
         {
             if (nanoDevice is null)
             {
@@ -34,21 +39,21 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 return new Stm32Firmware(
                     nanoDevice.TargetName,
                     fwVersion,
-                    false);
+                    preview);
             }
             else if (nanoDevice.Platform.StartsWith("GGECKO_S1"))
             {
                 return new JLinkFirmware(
                     nanoDevice.TargetName,
                     fwVersion,
-                    false);
+                    preview);
             }
             else if (nanoDevice.Platform.StartsWith("RP_PICO"))
             {
                 return new PicoFirmware(
                     nanoDevice.TargetName,
                     fwVersion,
-                    false);
+                    preview);
             }
             else
             {

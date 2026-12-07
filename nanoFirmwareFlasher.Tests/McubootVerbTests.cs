@@ -94,7 +94,7 @@ namespace nanoFirmwareFlasher.Tests
         [TestMethod]
         public void Flash_McubootWithTargetAndNoImage_Valid()
         {
-            var o = (FlashOptions)Parse("flash", "target", "ESP32_S3", "serialport", "COM31", "mcuboot", "signkey", "key.pem");
+            var o = (FlashOptions)Parse("flash", "target", "ESP32_S3", "serialport", "COM31", "mcuboot");
 
             Assert.IsNull(FlashOptions.Validate(o));
         }
@@ -116,11 +116,43 @@ namespace nanoFirmwareFlasher.Tests
         }
 
         [TestMethod]
-        public void Flash_McubootWithoutImageOrTarget_Invalid()
+        public void Flash_McubootWithoutImageOrTarget_Valid()
         {
             var o = (FlashOptions)Parse("flash", "serialport", "COM31", "mcuboot");
 
-            StringAssert.Contains(FlashOptions.Validate(o), "requires image");
+            Assert.IsNull(FlashOptions.Validate(o));
+            Assert.IsTrue(VerbOptionsMapper.ToLegacyOptions(o).Update);
+        }
+
+        [TestMethod]
+        public void Flash_McubootSignKeyWithoutImage_Invalid()
+        {
+            var o = (FlashOptions)Parse("flash", "serialport", "COM31", "mcuboot", "signkey", "key.pem");
+
+            StringAssert.Contains(FlashOptions.Validate(o), "signkey requires image");
+        }
+
+        [TestMethod]
+        [DataRow("flash")]
+        [DataRow("deploy")]
+        public void ProgressJson_Accepted(string verb)
+        {
+            object o = Parse(verb, "serialport", "COM31", "image", "clr.bin", "mcuboot", "progress", "json");
+
+            Assert.AreEqual("json", ((IProgressOptions)o).Progress);
+            Assert.IsNull(o is FlashOptions flash ? FlashOptions.Validate(flash) : DeployOptions.Validate((DeployOptions)o));
+        }
+
+        [TestMethod]
+        [DataRow("flash")]
+        [DataRow("deploy")]
+        public void ProgressOtherFormat_Invalid(string verb)
+        {
+            object o = Parse(verb, "serialport", "COM31", "image", "clr.bin", "mcuboot", "progress", "xml");
+
+            StringAssert.Contains(
+                o is FlashOptions flash ? FlashOptions.Validate(flash) : DeployOptions.Validate((DeployOptions)o),
+                "json");
         }
 
         [TestMethod]
