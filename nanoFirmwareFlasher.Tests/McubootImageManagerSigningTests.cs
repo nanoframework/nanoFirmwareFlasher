@@ -3,7 +3,11 @@
 
 using System;
 using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using McuImageSigner;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using nanoFirmwareFlasher.Tests.Helpers;
 using nanoFramework.Tools.FirmwareFlasher;
 using nanoFramework.Tools.FirmwareFlasher.Mcuboot;
 
@@ -12,58 +16,72 @@ namespace nanoFirmwareFlasher.Tests
     /// <summary>
     /// Unit tests for <see cref="McubootImageManager.SignImage"/>,
     /// <see cref="McubootImageManager.GenerateSigningKey"/>,
-    /// <see cref="McubootImageManager.ExtractPublicKey"/>,
-    /// <see cref="McubootImageManager.FormatImgtoolVersion"/>, and
-    /// <see cref="McubootImageManager.FindImgtool"/> (§3.1–3.6).
+    /// <see cref="McubootImageManager.ExtractPublicKey"/> and
+    /// <see cref="McubootImageManager.FormatImageVersion"/>.
     /// </summary>
     [TestClass]
     public class McubootImageManagerSigningTests
     {
-        // Non-existent path used to exercise the "imgtool fails to start" branch.
-        private const string NonExistentImgtool = "nonexistent-imgtool-xyz-12345";
+        // Same parameters as mcuboot scripts/tests/test_keys.py::test_sign_verify.
+        private const int HeaderSize = 0x400;
+        private const int SlotSize = 0x10000;
+        private const int WriteAlign = 16;
+        private const int ImageSizeBytes = 1024;
 
-        private static McubootImageManager CreateManager(string imgtoolPath = NonExistentImgtool)
-            => new McubootImageManager(
-                signingKeyPath: "test-key.pem",
-                slotSize: 0x80000,
-                imgtoolPath: imgtoolPath);
+        public TestContext TestContext { get; set; }
+
+        private static McubootImageManager CreateManager(
+            string keyPath = "test-key.pem",
+            int slotSize = SlotSize)
+            => new McubootImageManager(keyPath, slotSize, HeaderSize, WriteAlign);
+
+        // key, unsigned image and signed image paths in a directory of their own
+        private (string key, string input, string output) CreateFiles()
+        {
+            string directory = TestDirectoryHelper.GetTestDirectory(TestContext);
+            string input = Path.Combine(directory, "image.bin");
+
+            File.WriteAllBytes(input, new byte[ImageSizeBytes]);
+
+            return (Path.Combine(directory, "key.pem"), input, Path.Combine(directory, "image.signed.bin"));
+        }
 
         // -----------------------------------------------------------------------
-        // FormatImgtoolVersion — pure string conversion, no imgtool needed
+        // FormatImageVersion — pure string conversion
         // -----------------------------------------------------------------------
 
         [TestMethod]
-        public void FormatImgtoolVersion_TypicalVersion_ReturnsPlusForBuild()
+        public void FormatImageVersion_TypicalVersion_ReturnsPlusForBuild()
         {
-            string result = McubootImageManager.FormatImgtoolVersion("1.12.0.45");
+            string result = McubootImageManager.FormatImageVersion("1.12.0.45");
             Assert.AreEqual("1.12.0+45", result);
         }
 
         [TestMethod]
-        public void FormatImgtoolVersion_ZeroBuild_ReturnsPlusSeparator()
+        public void FormatImageVersion_ZeroBuild_ReturnsPlusSeparator()
         {
-            string result = McubootImageManager.FormatImgtoolVersion("2.0.0.0");
+            string result = McubootImageManager.FormatImageVersion("2.0.0.0");
             Assert.AreEqual("2.0.0+0", result);
         }
 
         [TestMethod]
-        public void FormatImgtoolVersion_LargeNumbers_ConvertedCorrectly()
+        public void FormatImageVersion_LargeNumbers_ConvertedCorrectly()
         {
-            string result = McubootImageManager.FormatImgtoolVersion("255.255.65535.4294967295");
+            string result = McubootImageManager.FormatImageVersion("255.255.65535.4294967295");
             Assert.AreEqual("255.255.65535+4294967295", result);
         }
 
         [TestMethod]
-        public void FormatImgtoolVersion_SingleDigitParts_ReturnsPlusSeparator()
+        public void FormatImageVersion_SingleDigitParts_ReturnsPlusSeparator()
         {
-            string result = McubootImageManager.FormatImgtoolVersion("1.2.3.4");
+            string result = McubootImageManager.FormatImageVersion("1.2.3.4");
             Assert.AreEqual("1.2.3+4", result);
         }
 
         [TestMethod]
-        public void FormatImgtoolVersion_ZeroVersion_ReturnsPlusSeparator()
+        public void FormatImageVersion_ZeroVersion_ReturnsPlusSeparator()
         {
-            string result = McubootImageManager.FormatImgtoolVersion("0.0.0.0");
+            string result = McubootImageManager.FormatImageVersion("0.0.0.0");
             Assert.AreEqual("0.0.0+0", result);
         }
 
@@ -89,19 +107,8 @@ namespace nanoFirmwareFlasher.Tests
             Assert.Throws<ArgumentNullException>(() => CreateManager().SignImage("input.bin", "output.bin", null));
         }
 
-        [TestMethod]
-        public void SignImage_ImgtoolNotStartable_ReturnsE10002()
-        {
-            // When the imgtool process cannot be started, RunImgtool returns exit -1,
-            // which SignImage maps to E10002 (image signing failed).
-            ExitCodes result = CreateManager(NonExistentImgtool)
-                .SignImage("input.bin", "output.bin", "1.0.0.0");
-
-            Assert.AreEqual(ExitCodes.E10002, result);
-        }
-
         // -----------------------------------------------------------------------
-        // GenerateSigningKey — argument validation
+        // Argument validation
         // -----------------------------------------------------------------------
 
         [TestMethod]
@@ -109,19 +116,6 @@ namespace nanoFirmwareFlasher.Tests
         {
             Assert.Throws<ArgumentNullException>(() => CreateManager().GenerateSigningKey(null));
         }
-
-        [TestMethod]
-        public void GenerateSigningKey_ImgtoolNotStartable_ReturnsE10004()
-        {
-            ExitCodes result = CreateManager(NonExistentImgtool)
-                .GenerateSigningKey("my-key.pem");
-
-            Assert.AreEqual(ExitCodes.E10004, result);
-        }
-
-        // -----------------------------------------------------------------------
-        // ExtractPublicKey — argument validation
-        // -----------------------------------------------------------------------
 
         [TestMethod]
         public void ExtractPublicKey_NullSigningKeyPath_ThrowsArgumentNullException()
@@ -136,136 +130,161 @@ namespace nanoFirmwareFlasher.Tests
         }
 
         [TestMethod]
-        public void ExtractPublicKey_ImgtoolNotStartable_ReturnsE10004()
-        {
-            ExitCodes result = CreateManager(NonExistentImgtool)
-                .ExtractPublicKey("my-key.pem", "root-pub-key.c");
-
-            Assert.AreEqual(ExitCodes.E10004, result);
-        }
-
-        // -----------------------------------------------------------------------
-        // McubootImageManager constructor — signing key null check
-        // -----------------------------------------------------------------------
-
-        [TestMethod]
         public void Constructor_NullSigningKeyPath_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => new McubootImageManager(
                 signingKeyPath: null,
-                slotSize: 0x80000));
+                slotSize: SlotSize));
         }
 
         // -----------------------------------------------------------------------
-        // FindImgtool — discovery logic
+        // Key generation and public key
         // -----------------------------------------------------------------------
 
         [TestMethod]
-        public void FindImgtool_ReturnsNullOrNonEmptyString()
+        public void GenerateSigningKey_WritesEcdsaP256PrivateKey()
         {
-            // FindImgtool() either locates imgtool and returns a non-empty string,
-            // or returns null when it is not installed. Both outcomes are valid.
-            string result = McubootImageManager.FindImgtool();
-            Assert.IsTrue(result is null || result.Length > 0,
-                "FindImgtool must return null or a non-empty locator string");
+            (string keyPath, _, _) = CreateFiles();
+
+            Assert.AreEqual(ExitCodes.OK, CreateManager(keyPath).GenerateSigningKey(keyPath));
+
+            using SigningKey key = SigningKey.Load(keyPath);
+            Assert.AreEqual(KeyType.EcdsaP256, key.Type);
+            Assert.IsTrue(key.HasPrivateKey);
         }
 
         [TestMethod]
-        public void FindImgtool_WhenNull_RequireImgtoolThrowsMcubootImageException()
+        public void GenerateSigningKey_ExistingFile_ReturnsE10004AndKeepsIt()
         {
-            // Build a manager where imgtoolPath starts as null (auto-detect),
-            // then immediately try to sign — if FindImgtool() returns null on this
-            // machine, RequireImgtool() must throw McubootImageException.
-            // If FindImgtool() actually finds imgtool, the test is skipped.
-            if (McubootImageManager.FindImgtool() is not null)
+            (string keyPath, _, _) = CreateFiles();
+            File.WriteAllText(keyPath, "precious");
+
+            Assert.AreEqual(ExitCodes.E10004, CreateManager(keyPath).GenerateSigningKey(keyPath));
+            Assert.AreEqual("precious", File.ReadAllText(keyPath));
+        }
+
+        [TestMethod]
+        public void ExtractPublicKey_WritesCSourceArray()
+        {
+            (string keyPath, _, string outputPath) = CreateFiles();
+            McubootImageManager manager = CreateManager(keyPath);
+            Assert.AreEqual(ExitCodes.OK, manager.GenerateSigningKey(keyPath));
+
+            Assert.AreEqual(ExitCodes.OK, manager.ExtractPublicKey(keyPath, outputPath));
+
+            StringAssert.Contains(File.ReadAllText(outputPath), "const unsigned char ecdsa_pub_key[]");
+        }
+
+        [TestMethod]
+        public void ExtractPublicKey_MissingKey_ReturnsE10004()
+        {
+            (string keyPath, _, string outputPath) = CreateFiles();
+
+            Assert.AreEqual(ExitCodes.E10004, CreateManager(keyPath).ExtractPublicKey(keyPath, outputPath));
+            Assert.IsFalse(File.Exists(outputPath));
+        }
+
+        // -----------------------------------------------------------------------
+        // Signing
+        // -----------------------------------------------------------------------
+
+        [TestMethod]
+        public void SignImage_ProducesVerifiableImage()
+        {
+            (string keyPath, string inputPath, string outputPath) = CreateFiles();
+            McubootImageManager manager = CreateManager(keyPath);
+            Assert.AreEqual(ExitCodes.OK, manager.GenerateSigningKey(keyPath));
+
+            Assert.AreEqual(ExitCodes.OK, manager.SignImage(inputPath, outputPath, "1.2.3.4"));
+
+            byte[] signedImage = File.ReadAllBytes(outputPath);
+
+            using SigningKey key = SigningKey.Load(keyPath);
+            ImageVerification verification = ImageVerifier.Verify(signedImage, key);
+            Assert.AreEqual(VerifyResult.Ok, verification.Result);
+
+            McubootImageInfo info = manager.ValidateImage(outputPath);
+            Assert.IsTrue(info.IsValid);
+            Assert.AreEqual((uint)HeaderSize, info.HeaderSize);
+            Assert.AreEqual((uint)ImageSizeBytes, info.ImageSize);
+            Assert.AreEqual("1.2.3.4", info.Version);
+
+            Assert.IsTrue(McubootImageManager.TryGetImageHash(signedImage, out byte[] hash));
+            Assert.IsTrue(hash.SequenceEqual(verification.Digest));
+        }
+
+        [TestMethod]
+        public void SignImage_ImageExceedsSlot_ReturnsE10002()
+        {
+            (string keyPath, string inputPath, string outputPath) = CreateFiles();
+            McubootImageManager manager = CreateManager(keyPath, slotSize: HeaderSize + ImageSizeBytes);
+            Assert.AreEqual(ExitCodes.OK, manager.GenerateSigningKey(keyPath));
+
+            Assert.AreEqual(ExitCodes.E10002, manager.SignImage(inputPath, outputPath, "1.0.0.0"));
+            Assert.IsFalse(File.Exists(outputPath));
+        }
+
+        [TestMethod]
+        [DataRow("not-a-version")]
+        [DataRow("256.0.0.0")]
+        public void SignImage_InvalidVersion_ReturnsE10002(string version)
+        {
+            (string keyPath, string inputPath, string outputPath) = CreateFiles();
+            McubootImageManager manager = CreateManager(keyPath);
+            Assert.AreEqual(ExitCodes.OK, manager.GenerateSigningKey(keyPath));
+
+            Assert.AreEqual(ExitCodes.E10002, manager.SignImage(inputPath, outputPath, version));
+        }
+
+        [TestMethod]
+        public void SignImage_MissingKey_ReturnsE10002()
+        {
+            (string keyPath, string inputPath, string outputPath) = CreateFiles();
+
+            Assert.AreEqual(ExitCodes.E10002, CreateManager(keyPath).SignImage(inputPath, outputPath, "1.0.0.0"));
+        }
+
+        [TestMethod]
+        public void SignImage_NotAKey_ReturnsE10002()
+        {
+            (string keyPath, string inputPath, string outputPath) = CreateFiles();
+            File.WriteAllText(keyPath, "this is not a key");
+
+            Assert.AreEqual(ExitCodes.E10002, CreateManager(keyPath).SignImage(inputPath, outputPath, "1.0.0.0"));
+        }
+
+        [TestMethod]
+        public void SignImage_RsaKey_IsRejected()
+        {
+            (string keyPath, string inputPath, string outputPath) = CreateFiles();
+            using (SigningKey rsa = SigningKey.Generate(KeyType.Rsa2048))
             {
-                Assert.Inconclusive("imgtool is installed on this machine; cannot test the not-found path.");
-                return;
+                File.WriteAllText(keyPath, rsa.ExportPrivateKeyPem());
             }
 
-            var manager = new McubootImageManager(
-                signingKeyPath: "test-key.pem",
-                slotSize: 0x80000,
-                imgtoolPath: null); // triggers auto-detect, which will return null
+            using var output = new OutputWriterHelper();
 
-            Assert.Throws<McubootImageException>(
-                () => manager.SignImage("in.bin", "out.bin", "1.0.0.0"),
-                "When imgtool is not found, SignImage must throw McubootImageException");
-        }
-
-        // -----------------------------------------------------------------------
-        // SignImage — exit-code propagation
-        // -----------------------------------------------------------------------
-
-        [TestMethod]
-        public void SignImage_ImgtoolExitsNonZero_ReturnsE10002()
-        {
-            // Even if the process starts but exits with a non-zero code, SignImage
-            // must return E10002. We rely on the NonExistentImgtool path causing
-            // process-start failure (exit -1), which is the same branch.
-            ExitCodes result = CreateManager(NonExistentImgtool)
-                .SignImage("input.bin", "output.bin", "1.2.3.4");
-
-            Assert.AreEqual(ExitCodes.E10002, result,
-                "Any non-zero imgtool exit code must map to E10002");
-        }
-
-        // -----------------------------------------------------------------------
-        // GenerateSigningKey — exit-code propagation
-        // -----------------------------------------------------------------------
-
-        [TestMethod]
-        public void GenerateSigningKey_ImgtoolExitsNonZero_ReturnsE10004()
-        {
-            ExitCodes result = CreateManager(NonExistentImgtool)
-                .GenerateSigningKey("my-key.pem");
-
-            Assert.AreEqual(ExitCodes.E10004, result,
-                "Any non-zero imgtool exit code must map to E10004");
-        }
-
-        // -----------------------------------------------------------------------
-        // ExtractPublicKey — exit-code propagation
-        // -----------------------------------------------------------------------
-
-        [TestMethod]
-        public void ExtractPublicKey_ImgtoolExitsNonZero_ReturnsE10004()
-        {
-            ExitCodes result = CreateManager(NonExistentImgtool)
-                .ExtractPublicKey("my-key.pem", "root-pub-key.c");
-
-            Assert.AreEqual(ExitCodes.E10004, result,
-                "Any non-zero imgtool exit code must map to E10004");
-        }
-
-        // -----------------------------------------------------------------------
-        // QuoteArgument / BuildArguments — command line used on .NET Framework
-        // -----------------------------------------------------------------------
-
-        [TestMethod]
-        [DataRow("sign", "sign")]
-        [DataRow("0x100000", "0x100000")]
-        [DataRow(@"C:\fw\nanoCLR.bin", @"C:\fw\nanoCLR.bin")]
-        [DataRow(@"C:\my fw\nanoCLR.bin", "\"C:\\my fw\\nanoCLR.bin\"")]
-        [DataRow("", "\"\"")]
-        [DataRow("a\"b", "\"a\\\"b\"")]
-        [DataRow(@"C:\my dir\", "\"C:\\my dir\\\\\"")]
-        [DataRow(@"a\\""b", "\"a\\\\\\\\\\\"b\"")]
-        public void QuoteArgument_EscapesForWindowsCommandLine(string argument, string expected)
-        {
-            Assert.AreEqual(expected, McubootImageManager.QuoteArgument(argument));
+            Assert.AreEqual(ExitCodes.E10002, CreateManager(keyPath).SignImage(inputPath, outputPath, "1.0.0.0"));
+            StringAssert.Contains(output.Output, "Only ECDSA P-256 keys are supported");
         }
 
         [TestMethod]
-        public void BuildArguments_KeepsInjectedOptionsInsideTheirArgument()
+        public void SignImage_EncryptedKey_IsRejected()
         {
-            // a path crafted to close its quotes and add an option must stay a single argument
-            string commandLine = McubootImageManager.BuildArguments(
-                new[] { "sign", "--key", "key.pem\" --pad 1 \"x", @"C:\out dir\" });
+            (string keyPath, string inputPath, string outputPath) = CreateFiles();
+            using (var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                File.WriteAllText(
+                    keyPath,
+                    ecdsa.ExportEncryptedPkcs8PrivateKeyPem(
+                        "test",
+                        new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000)));
+            }
 
-            Assert.AreEqual(
-                "sign --key \"key.pem\\\" --pad 1 \\\"x\" \"C:\\out dir\\\\\"",
-                commandLine);
+            using var output = new OutputWriterHelper();
+
+            Assert.AreEqual(ExitCodes.E10002, CreateManager(keyPath).SignImage(inputPath, outputPath, "1.0.0.0"));
+            StringAssert.Contains(output.Output, "Encrypted signing keys are not supported");
         }
     }
 }

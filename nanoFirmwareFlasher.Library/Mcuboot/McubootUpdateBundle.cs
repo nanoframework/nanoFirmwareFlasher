@@ -369,7 +369,7 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
 
             if (file.Length < ImageHeaderSize || BitConverter.ToUInt32(file, 0) != McubootMagic)
             {
-                errorDetail = $"{path}: no MCUboot image header. Sign it first, e.g. with imgtool.";
+                errorDetail = $"{path}: no MCUboot image header. Sign it first.";
                 return ExitCodes.E10024;
             }
 

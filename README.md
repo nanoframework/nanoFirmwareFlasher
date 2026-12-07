@@ -402,20 +402,13 @@ The image is written to the **primary** slot and the device boots it on the next
 
 #### Sign and upload a CLR image
 
-When `signkey` is given, `nanoff` signs the image with `imgtool` before uploading it (see [`keys`](#keys) to create a signing key):
+When `signkey` is given, `nanoff` signs the image before uploading it (see [`keys`](#keys) to create a signing key):
 
 ```console
 nanoff flash serialport COM31 image nanoCLR.bin mcuboot signkey my-signing-key.pem
 ```
 
-Signing requires `imgtool`, which is part of the MCUboot Python package. It must be available on your PATH or invocable as `python -m imgtool`; `nanoff` searches both automatically:
-
-```console
-pip install imgtool
-```
-
-> [!NOTE]
-> `imgtool` runs as an external process (Python), and only for `signkey` and the [`keys`](#keys) verb: uploading an image that is already signed doesn't run anything external. Security software such as Windows Defender, Smart App Control or AppLocker can block it. If that happens, allow `imgtool`/`python` to run, or sign the image beforehand (e.g. on a build machine) and upload it without `signkey`.
+Signing is built into `nanoff`, using the [McuImageSigner](https://github.com/josesimoes/McuImageSigner) library: nothing else needs to be installed. The signing key must be an unencrypted ECDSA P-256 PEM key.
 
 Override the signing defaults when your MCUboot partition layout differs from the standard nanoFramework configuration. Values can be decimal or hexadecimal (`0x` prefix), and only apply together with `signkey`:
 
@@ -1028,7 +1021,7 @@ nanoff flash serialport COM9 fromarchive archivepath c:\...\firmware
 
 ## `keys`
 
-Manage the ECDSA P-256 key pair used to sign MCUboot images (see [`flash` — MCUboot (SMP)](#flash--mcuboot-smp)). The public key must be compiled into the MCUboot bootloader; the private key is kept secure on the host. Requires `imgtool` (`pip install imgtool`). Exactly one of `generate` or `getpub` must be given.
+Manage the ECDSA P-256 key pair used to sign MCUboot images (see [`flash` — MCUboot (SMP)](#flash--mcuboot-smp)). The public key must be compiled into the MCUboot bootloader; the private key is kept secure on the host. Encrypted keys are not supported. Exactly one of `generate` or `getpub` must be given.
 
 ### `keys` — generate
 
@@ -1037,6 +1030,8 @@ Generate a new signing key:
 ```console
 nanoff keys generate my-signing-key.pem
 ```
+
+An existing file is never overwritten: choose another name or remove the file first.
 
 ### `keys` — getpub
 

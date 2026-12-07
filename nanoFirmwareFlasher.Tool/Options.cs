@@ -153,7 +153,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
         public bool McubootTarget { get; set; }
 
         /// <summary>
-        /// Path to the PEM key used to sign the image with imgtool before uploading.
+        /// Path to the PEM key used to sign the image before uploading.
         /// </summary>
         public string SigningKeyPath { get; set; }
 

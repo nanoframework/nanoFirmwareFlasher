@@ -72,7 +72,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
             "signkey",
             Required = false,
             Default = null,
-            HelpText = "Path to the PEM key used to sign the image with imgtool before uploading it (MCUboot only).")]
+            HelpText = "Path to the PEM key used to sign the image before uploading it (MCUboot only).")]
         public string SignKey { get; set; }
 
         [Option(
