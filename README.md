@@ -1216,7 +1216,7 @@ What is updated depends on how the device is connected:
 - **Serial port (Wire Protocol, SMP):** the nanoCLR only. If the bootloader of the device is older than the nanoCLR needs, or it is another kind (nanoBooter instead of MCUboot, or the other way round), nothing is flashed and the message says to update through JTAG/SWD or DFU.
 - **JTAG, SWD or DFU:** the bootloader first, then the nanoCLR.
 
-An image is flashed when the package is newer than what the device reports, or when you asked for a version (`clrversion`/`fwversion`, `booterversion`) and it's another one. Images that aren't updated are listed in the output.
+Over a serial port an image is flashed when the package is newer than what the device reports, or when you asked for a version (`clrversion`/`fwversion`) and it's another one. Images that aren't updated are listed in the output. JTAG, SWD and DFU can't read what is installed, so they don't compare versions: the bootloader and the nanoCLR are flashed every time.
 
 ## Exit codes
 

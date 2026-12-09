@@ -237,44 +237,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             }
 
             string bootloaderName = FirmwareUpdatePlan.GetBootloaderPackageName(remoteTarget.Name, bootloader.Kind);
-            Version wantedVersion = FirmwareVersions.Normalize(bootloader.Version);
-
-            CloudSmithPackageDetail companion = null;
-            foreach (bool isCommunityTarget in new bool[] { false, true })
-            {
-                if (preview && isCommunityTarget)
-                {
-                    continue;
-                }
-
-                // newest first, or the one the manifest points to
-                companion = FirmwarePackage.GetPackageList(isCommunityTarget, preview, platform, verbosity, true)
-                    .Where(p => p.Name == bootloaderName
-                                && FirmwareVersions.Normalize(p.Version) is not null
-                                && (wantedVersion is null || FirmwareVersions.Normalize(p.Version) == wantedVersion))
-                    .OrderByDescending(p => FirmwareVersions.Normalize(p.Version))
-                    .FirstOrDefault();
-
-                if (companion is not null)
-                {
-                    break;
-                }
-            }
-
-            if (companion is null)
-            {
-                if (verbosity >= VerbosityLevel.Normal)
-                {
-                    OutputWriter.ForegroundColor = ConsoleColor.Red;
-                    OutputWriter.WriteLine($"Could not find bootloader package {bootloaderName} {bootloader.Version}");
-                    OutputWriter.ForegroundColor = ConsoleColor.White;
-                }
-
-                // nanoBooter is bundled in the target package, so the archive is still usable; MCUboot is not
-                return bootloader.Kind == BootloaderKind.NanoMcuboot ? ExitCodes.E9005 : ExitCodes.OK;
-            }
-
-            var package = new ArchiveFirmwarePackage(companion.Name, companion.Version, preview)
+            // looked up by name and version, whatever its age: the package the target needs may be an old one
+            var package = new ArchiveFirmwarePackage(bootloaderName, bootloader.Version, preview)
             {
                 Verbosity = verbosity
             };
@@ -285,16 +249,17 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 if (verbosity >= VerbosityLevel.Normal)
                 {
                     OutputWriter.ForegroundColor = ConsoleColor.Red;
-                    OutputWriter.WriteLine($"Could not download bootloader package {companion.Name} {companion.Version}");
+                    OutputWriter.WriteLine($"Could not download bootloader package {bootloaderName} {bootloader.Version}");
                     OutputWriter.ForegroundColor = ConsoleColor.White;
                 }
 
-                return exitCode;
+                // nanoBooter is bundled in the target package, so the archive is still usable; MCUboot is not
+                return bootloader.Kind == BootloaderKind.NanoMcuboot ? exitCode : ExitCodes.OK;
             }
 
             if (verbosity > VerbosityLevel.Normal)
             {
-                OutputWriter.WriteLine($"Added bootloader {companion.Name} {companion.Version} to the archive");
+                OutputWriter.WriteLine($"Added bootloader {bootloaderName} {package.Version} to the archive");
             }
 
             File.WriteAllText(
@@ -302,9 +267,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 JsonSerializer.Serialize(new PersistedPackageInformation
                 {
                     IsPreview = preview,
-                    Name = companion.Name,
-                    Platform = companion.Platform ?? remoteTarget.Platform ?? platform?.ToString(),
-                    Version = companion.Version,
+                    Name = bootloaderName,
+                    Platform = remoteTarget.Platform ?? platform?.ToString(),
+                    Version = package.Version,
                 }));
 
             return ExitCodes.OK;

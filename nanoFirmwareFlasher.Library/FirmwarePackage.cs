@@ -154,17 +154,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
     bool communityTargets,
     bool preview,
     SupportedPlatform? platform,
-    VerbosityLevel verbosity) => GetPackageList(communityTargets, preview, platform, verbosity, false);
-
-        /// <summary>
-        /// Lists the packages of the repository, either the targets or the bootloader packages.
-        /// </summary>
-        internal static List<CloudSmithPackageDetail> GetPackageList(
-            bool communityTargets,
-            bool preview,
-            SupportedPlatform? platform,
-            VerbosityLevel verbosity,
-            bool bootloaders)
+    VerbosityLevel verbosity)
         {
             string repoName = communityTargets ? CommunityTargetsRepo : preview ? RefTargetsDevRepo : RefTargetsStableRepo;
 
@@ -216,7 +206,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
                 List<CloudSmithPackageDetailJson> deserializedPackages = JsonSerializer.Deserialize<List<CloudSmithPackageDetailJson>>(responseBody, options);
                 targetPackages.AddRange(from p in deserializedPackages
-                                        where IsBootloaderPackageName(p.Name) == bootloaders
+                                        where !IsBootloaderPackageName(p.Name)
                                         select new CloudSmithPackageDetail()
                                         {
                                             Name = p.Name,
@@ -302,6 +292,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     OutputWriter.ForegroundColor = ConsoleColor.White;
                     OutputWriter.Write($"Extracting {Path.GetFileName(fwFilePath)}...");
                 }
+
+                // metadata of a package extracted before must not carry over to this one
+                File.Delete(Path.Combine(LocationPath, FirmwareManifest.FileName));
 
                 SafeExtractZipToDirectory(fwFilePath, LocationPath);
 

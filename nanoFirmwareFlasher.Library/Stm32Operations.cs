@@ -137,6 +137,16 @@ namespace nanoFramework.Tools.FirmwareFlasher
                                 return bootloaderResult;
                             }
 
+                            // "latest" is only known now
+                            if (FirmwareVersions.IsOlderThan(bootloader.Version, firmware.Manifest.Bootloader.MinVersion))
+                            {
+                                OutputWriter.ForegroundColor = ConsoleColor.Red;
+                                OutputWriter.WriteLine($"{plan.BootloaderKind} {bootloader.Version} is older than {firmware.Manifest.Bootloader.MinVersion}, the oldest one this firmware works with.");
+                                OutputWriter.ForegroundColor = ConsoleColor.White;
+
+                                return ExitCodes.E10034;
+                            }
+
                             bootloaderFile = bootloader.BootloaderHexFile;
                             booterStartAddress = bootloader.BootloaderStartAddress;
                             bootloaderLabel = $"{imageName} {bootloader.Version}";

@@ -757,7 +757,16 @@ namespace nanoFramework.Tools.FirmwareFlasher
                                     OutputWriter.WriteLine("");
                                     OutputWriter.ForegroundColor = ConsoleColor.Yellow;
 
-                                    OutputWriter.WriteLine("Nothing to update as device is already running the requested version.");
+                                    if (!string.IsNullOrEmpty(fwVersion)
+                                        || !FirmwareVersions.IsOlderThan(fwPackage.Manifest?.NanoClrVersion ?? fwPackage.Version, nanoDevice.CLRVersion?.ToString()))
+                                    {
+                                        OutputWriter.WriteLine("Nothing to update as device is already running the requested version.");
+                                    }
+                                    else
+                                    {
+                                        OutputWriter.WriteLine($"Nothing to update as device is already running nanoCLR {nanoDevice.CLRVersion}, newer than {fwPackage.Manifest?.NanoClrVersion ?? fwPackage.Version}. Ask for that version with 'clrversion' to install it anyway.");
+                                    }
+
                                     OutputWriter.WriteLine("");
 
                                     OutputWriter.ForegroundColor = ConsoleColor.White;
