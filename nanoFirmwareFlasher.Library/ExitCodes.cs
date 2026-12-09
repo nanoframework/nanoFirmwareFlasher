@@ -528,6 +528,18 @@ namespace nanoFramework.Tools.FirmwareFlasher
         [Display(Name = "The device didn't show up in MCUboot serial recovery.")]
         E10033 = 10033,
 
+        /// <summary>
+        /// The bootloader on the device is older than the one the firmware requires.
+        /// </summary>
+        [Display(Name = "The bootloader on the device is older than the minimum this firmware requires. Update the bootloader through JTAG/SWD or DFU.")]
+        E10034 = 10034,
+
+        /// <summary>
+        /// The firmware package needs another kind of bootloader than the one on the device.
+        /// </summary>
+        [Display(Name = "The firmware package needs a different bootloader than the one on the device (nanoBooter or MCUboot). A one time update through JTAG/SWD or DFU is required.")]
+        E10035 = 10035,
+
         ////////////////////////////////
         // Application general Errors //
         ////////////////////////////////

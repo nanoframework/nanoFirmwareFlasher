@@ -33,6 +33,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
         /// <param name="updateInterface">The connection interface.</param>
         /// <param name="verbosity">The verbosity level to use.</param>
         /// <param name="verify">Whether to verify the flash after programming when supported by the selected transport.</param>
+        /// <param name="booterVersion">Version of the bootloader package (nanoBooter or nanoMCUboot) to flash, or <c>latest</c>.
+        /// <see langword="null"/> for the bootloader the nanoCLR package was built with. Only used with firmware packages that ship the bootloader apart.</param>
         /// <returns>The outcome.</returns>
         public static async System.Threading.Tasks.Task<ExitCodes> UpdateFirmwareAsync(
             string targetName,
@@ -48,7 +50,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             bool fitCheck,
             Interface updateInterface,
             VerbosityLevel verbosity,
-            bool verify = false)
+            bool verify = false,
+            string booterVersion = null)
         {
             bool isApplicationBinFile = false;
 
@@ -80,10 +83,98 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // setup files to flash
             var filesToFlash = new List<string>();
 
+            // where the bootloader starts, to run it after flashing
+            object booterStartAddress = firmware.BooterStartAddress;
+
             if (updateFw)
             {
-                filesToFlash.Add(firmware.NanoBooterFile);
-                filesToFlash.Add(firmware.NanoClrFile);
+                // a serial port can't tell a bootloader apart from here: through a probe or DFU the bootloader is flashed
+                FirmwareUpdatePlan plan = FirmwareUpdatePlan.Create(
+                    firmware.Manifest,
+                    UpdateChannel.Probe,
+                    BootloaderKind.Unknown,
+                    null,
+                    booterVersion);
+
+                if (plan.Result != ExitCodes.OK)
+                {
+                    ReportRefusal(plan, verbosity);
+
+                    return plan.Result;
+                }
+
+                if (plan.IsLegacyPackage)
+                {
+                    filesToFlash.Add(firmware.NanoBooterFile);
+                    filesToFlash.Add(firmware.NanoClrFile);
+                }
+                else
+                {
+                    // the images of a package without a bootloader: nanoCLR only
+                    string bootloaderFile = null;
+                    string bootloaderLabel = null;
+
+                    if (plan.UpdateBootloader && plan.BootloaderKind is BootloaderKind.NanoBooter or BootloaderKind.NanoMcuboot)
+                    {
+                        string imageName = plan.BootloaderKind == BootloaderKind.NanoMcuboot ? "nanoMCUboot" : "nanoBooter";
+
+                        if (plan.BootloaderFromClrPackage && firmware.NanoBooterFile is not null)
+                        {
+                            bootloaderFile = firmware.NanoBooterFile;
+                            bootloaderLabel = $"{imageName} {firmware.Manifest.Bootloader.Version}";
+                        }
+                        else
+                        {
+                            var bootloader = new BootloaderFirmware(targetName, plan.BootloaderKind, plan.BootloaderVersion, preview)
+                            {
+                                Verbosity = verbosity
+                            };
+
+                            ExitCodes bootloaderResult = await bootloader.DownloadBootloaderAsync(archiveDirectoryPath);
+
+                            if (bootloaderResult != ExitCodes.OK)
+                            {
+                                return bootloaderResult;
+                            }
+
+                            // "latest" is only known now
+                            if (FirmwareVersions.IsOlderThan(bootloader.Version, firmware.Manifest.Bootloader.MinVersion))
+                            {
+                                OutputWriter.ForegroundColor = ConsoleColor.Red;
+                                OutputWriter.WriteLine($"{plan.BootloaderKind} {bootloader.Version} is older than {firmware.Manifest.Bootloader.MinVersion}, the oldest one this firmware works with.");
+                                OutputWriter.ForegroundColor = ConsoleColor.White;
+
+                                return ExitCodes.E10034;
+                            }
+
+                            bootloaderFile = bootloader.BootloaderHexFile;
+                            booterStartAddress = bootloader.BootloaderStartAddress;
+                            bootloaderLabel = $"{imageName} {bootloader.Version}";
+                        }
+                    }
+
+                    if (firmware.NanoClrFile is null)
+                    {
+                        OutputWriter.ForegroundColor = ConsoleColor.Red;
+                        OutputWriter.WriteLine("The firmware package doesn't have nanoCLR.hex.");
+                        OutputWriter.ForegroundColor = ConsoleColor.White;
+
+                        return ExitCodes.E9007;
+                    }
+
+                    if (bootloaderFile is not null)
+                    {
+                        filesToFlash.Add(bootloaderFile);
+                    }
+
+                    filesToFlash.Add(firmware.NanoClrFile);
+
+                    ReportImages(
+                        bootloaderLabel,
+                        $"nanoCLR {firmware.Manifest.NanoClrVersion ?? firmware.Version}",
+                        plan,
+                        verbosity);
+                }
             }
 
             // need to include application file?
@@ -303,7 +394,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                         && operationResult == ExitCodes.OK)
                     {
                         // start execution on MCU from bootloader address
-                        nativeDfuDevice.StartExecution($"{firmware.BooterStartAddress:X8}");
+                        nativeDfuDevice.StartExecution($"{booterStartAddress:X8}");
                     }
 
                     return operationResult;
@@ -483,6 +574,41 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // A native transport is guaranteed at this point (validated above);
             // this is a defensive fallback so all code paths return a value.
             return ExitCodes.E9010;
+        }
+
+        private static void ReportRefusal(FirmwareUpdatePlan plan, VerbosityLevel verbosity)
+        {
+            if (verbosity > VerbosityLevel.Quiet)
+            {
+                OutputWriter.ForegroundColor = ConsoleColor.Red;
+                OutputWriter.WriteLine(plan.Refusal);
+                OutputWriter.ForegroundColor = ConsoleColor.White;
+            }
+        }
+
+        // tells which image is flashed with which version, and which isn't
+        private static void ReportImages(string bootloader, string clr, FirmwareUpdatePlan plan, VerbosityLevel verbosity)
+        {
+            if (verbosity < VerbosityLevel.Normal)
+            {
+                return;
+            }
+
+            OutputWriter.ForegroundColor = ConsoleColor.Yellow;
+
+            if (bootloader is not null)
+            {
+                OutputWriter.WriteLine($"Flashing {bootloader}");
+            }
+
+            OutputWriter.WriteLine($"Flashing {clr}");
+
+            foreach (string skipped in plan.Skipped)
+            {
+                OutputWriter.WriteLine($"Skipped {skipped}");
+            }
+
+            OutputWriter.ForegroundColor = ConsoleColor.White;
         }
 
         /// <summary>

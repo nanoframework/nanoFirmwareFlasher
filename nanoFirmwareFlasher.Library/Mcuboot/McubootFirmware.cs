@@ -12,8 +12,11 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
     /// </summary>
     internal class McubootFirmware : FirmwarePackage
     {
-        // MCUboot builds of nanoCLR are published under the usual name, already signed
-        private const string SignedClrFileName = "nanoCLR.bin";
+        // MCUboot builds of nanoCLR are published already signed, as nanoCLR.signed.bin
+        internal const string SignedClrFileName = "nanoCLR.signed.bin";
+
+        // packages published before that carry the signed image as nanoCLR.bin
+        private const string LegacySignedClrFileName = "nanoCLR.bin";
 
         public McubootFirmware(
             string targetName,
@@ -50,7 +53,22 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
                 return result;
             }
 
+            // a package for a device with nanoBooter has a nanoCLR.bin too, which isn't a signed image
+            if (Manifest?.Bootloader?.Kind == BootloaderKind.NanoBooter)
+            {
+                OutputWriter.ForegroundColor = ConsoleColor.Red;
+                OutputWriter.WriteLine("This firmware is for devices with nanoBooter, not MCUboot. A one time update through JTAG/SWD or DFU is required to change the bootloader.");
+                OutputWriter.ForegroundColor = ConsoleColor.White;
+
+                return ExitCodes.E10035;
+            }
+
             string clrPath = Path.Combine(LocationPath, SignedClrFileName);
+
+            if (!File.Exists(clrPath))
+            {
+                clrPath = Path.Combine(LocationPath, LegacySignedClrFileName);
+            }
 
             if (!File.Exists(clrPath))
             {

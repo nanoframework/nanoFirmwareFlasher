@@ -95,6 +95,11 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
         public string FwVersion { get; set; }
 
+        /// <summary>
+        /// Version of the bootloader package to flash (<c>latest</c> or a version). Null for the one the nanoCLR was built with.
+        /// </summary>
+        public string BooterVersion { get; set; }
+
         public bool Update { get; set; }
 
         public bool Deploy { get; set; }

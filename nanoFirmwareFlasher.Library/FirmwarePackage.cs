@@ -94,6 +94,12 @@ namespace nanoFramework.Tools.FirmwareFlasher
         public uint ClrStartAddress { get; internal set; }
 
         /// <summary>
+        /// The metadata (<c>native_assemblies.json</c>) of the extracted package, <see langword="null"/> if it has none.
+        /// Without bootloader details it is a v1 package.
+        /// </summary>
+        internal FirmwareManifest Manifest { get; private set; }
+
+        /// <summary>
         /// The address of nanoBooter in flash.
         /// </summary>
         public object BooterStartAddress { get; internal set; }
@@ -200,6 +206,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
                 List<CloudSmithPackageDetailJson> deserializedPackages = JsonSerializer.Deserialize<List<CloudSmithPackageDetailJson>>(responseBody, options);
                 targetPackages.AddRange(from p in deserializedPackages
+                                        where !IsBootloaderPackageName(p.Name)
                                         select new CloudSmithPackageDetail()
                                         {
                                             Name = p.Name,
@@ -216,6 +223,14 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
             return targetPackages;
         }
+
+        /// <summary>
+        /// Bootloader packages (<c>&lt;Target&gt;-nanoBooter</c>, <c>&lt;Target&gt;-nanoMCUboot</c>) aren't targets.
+        /// </summary>
+        internal static bool IsBootloaderPackageName(string name) =>
+            name is not null
+            && (name.EndsWith("-nanoBooter", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith("-nanoMCUboot", StringComparison.OrdinalIgnoreCase));
 
         private sealed class CloudSmithPackageDetailJson : CloudSmithPackageDetail
         {
@@ -276,6 +291,15 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 {
                     OutputWriter.ForegroundColor = ConsoleColor.White;
                     OutputWriter.Write($"Extracting {Path.GetFileName(fwFilePath)}...");
+                }
+
+                // metadata of a package extracted before must not carry over to this one
+                File.Delete(Path.Combine(LocationPath, FirmwareManifest.FileName));
+
+                // same for the nanoCLR files: a package for MCUboot has them as nanoCLR.signed.*, the others as nanoCLR.*
+                foreach (string clrFile in new[] { "nanoCLR.hex", "nanoCLR.bin", "nanoCLR.signed.hex", "nanoCLR.signed.bin" })
+                {
+                    File.Delete(Path.Combine(LocationPath, clrFile));
                 }
 
                 SafeExtractZipToDirectory(fwFilePath, LocationPath);
@@ -855,6 +879,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             }
         }
 
+        internal static uint GetStartAddress(string hexFilePath) => FindStartAddressInHexFile(hexFilePath);
+
         private static uint FindStartAddressInHexFile(string hexFilePath)
         {
             uint address = 0;
@@ -953,7 +979,10 @@ namespace nanoFramework.Tools.FirmwareFlasher
         internal void PostProcessDownloadAndExtract()
         {
             NanoBooterFile = Directory.EnumerateFiles(LocationPath, "nanoBooter.hex").FirstOrDefault();
-            NanoClrFile = Directory.EnumerateFiles(LocationPath, "nanoCLR.hex").FirstOrDefault();
+            // the one signed for MCUboot has its own name
+            NanoClrFile = Directory.EnumerateFiles(LocationPath, "nanoCLR.hex").FirstOrDefault()
+                ?? Directory.EnumerateFiles(LocationPath, "nanoCLR.signed.hex").FirstOrDefault();
+            Manifest = FirmwareManifest.TryLoad(LocationPath);
 
             if (NanoBooterFile != null)
             {

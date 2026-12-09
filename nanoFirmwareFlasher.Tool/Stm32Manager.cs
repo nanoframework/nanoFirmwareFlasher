@@ -481,7 +481,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
                         !_options.FitCheck,
                         updateInterface,
                         _verbosityLevel,
-                        _options.Verify);
+                        _options.Verify,
+                        _options.BooterVersion);
 
                     if (exitCode != ExitCodes.OK)
                     {

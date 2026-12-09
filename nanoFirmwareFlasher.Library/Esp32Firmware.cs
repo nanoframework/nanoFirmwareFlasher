@@ -114,7 +114,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 };
 
                 // detect MCUboot package variant: MCUboot replaces the bootloader and the
-                // package's nanoCLR.bin is the signed image, so all of them must be there
+                // package's nanoCLR.signed.bin (nanoCLR.bin in older packages) is the signed image, so all of them must be there
                 var mcubootBin = Path.Combine(LocationPath, "mcuboot.bin");
                 var signedClr = FlashPartitions[CLRAddress];
                 var partitionTable = FlashPartitions[0x8000];

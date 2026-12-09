@@ -135,7 +135,7 @@ You will also need to know the COM port used by your device for most operations.
 
 Flash firmware onto a target device — from the online repository (`target`/`platform` + `fwversion`/`preview`), from a local firmware archive (`fromarchive archivepath <path>`), or by flashing a local image directly (`image`/`address`, or `image hex` for Intel HEX files).
 
-Common keywords across all platforms: `target`, `platform`, `dfu`/`jtag`/`nativeswd` (STM32 only, force a specific interface — omit all three for auto-detect), `deviceid` (DFU/JTAG/SWD probe, or J-Link probe id for EFM32), `fwversion`, `preview`, `masserase`, `verify`, `reset`, `nofitcheck`, `serialport`, `image` (a local CLR/firmware file to use instead of downloading — see each platform's examples), `fromarchive`/`archivepath`.
+Common keywords across all platforms: `target`, `platform`, `dfu`/`jtag`/`nativeswd` (STM32 only, force a specific interface — omit all three for auto-detect), `deviceid` (DFU/JTAG/SWD probe, or J-Link probe id for EFM32), `fwversion` (or `clrversion`, the same), `booterversion` (see [Firmware packages](#firmware-packages-nanoclr-and-bootloaders)), `preview`, `masserase`, `verify`, `reset`, `nofitcheck`, `serialport`, `image` (a local CLR/firmware file to use instead of downloading — see each platform's examples), `fromarchive`/`archivepath`.
 
 There are multiple ESP32 images available, some are built specifically for a target. Please check out the [list](https://github.com/nanoframework/nf-interpreter#firmware-for-reference-boards).
 
@@ -286,6 +286,17 @@ nanoff list dfu
 nanoff list nativeswd
 ```
 
+#### Bootloader and nanoCLR (STM32)
+
+With a firmware package that ships the bootloader apart (see [Firmware packages](#firmware-packages-nanoclr-and-bootloaders)), a JTAG, SWD or DFU update flashes the bootloader first and the nanoCLR next, each from its own package. By default the bootloader is the one the nanoCLR was built with. To use the latest bootloader package, or a specific version of it:
+
+```console
+nanoff flash target ORGPAL_PALTHREE jtag booterversion latest
+nanoff flash target ORGPAL_PALTHREE jtag clrversion 2.0.2.7 booterversion 1.0.0.31
+```
+
+The output shows the version of each image that is flashed.
+
 ### `flash` — TI CC13x2
 
 #### Update the firmware of a specific TI CC13x2 target
@@ -396,7 +407,7 @@ The device can be running nanoCLR or already be in MCUboot serial recovery. A ru
 
 #### Update the CLR of a running device
 
-Without `image`, `nanoff` downloads the firmware published for the connected device and uploads its signed nanoCLR image:
+Without `image`, `nanoff` downloads the firmware published for the connected device and uploads its signed nanoCLR image (`nanoCLR.signed.bin` in the package; older packages carry it as `nanoCLR.bin`):
 
 ```console
 nanoff flash serialport COM31 mcuboot
@@ -1188,6 +1199,25 @@ Available COM ports:
 
 By default `nanoff` checks whether a new version of the tool has been published. If that is not necessary, the `suppressnanoffversioncheck` keyword can be added to any command to suppress the check.
 
+## Firmware packages: nanoCLR and bootloaders
+
+Firmware is published to Cloudsmith with one package for the nanoCLR and, for targets with a bootloader, one for each bootloader. Every package has the version of the image it carries, the same one the device reports:
+
+| Package | Content | Version |
+|---|---|---|
+| `<Target>` | nanoCLR (and the bootloader it was built with, for nanoBooter targets) | nanoCLR version |
+| `<Target>-nanoBooter` | nanoBooter | nanoBooter version |
+| `<Target>-nanoMCUboot` | nanoMCUboot | nanoMCUboot version |
+
+The `native_assemblies.json` in the nanoCLR package says which bootloader it was built with and the oldest one it works with. Packages without that information (published before this packaging) are used as before, one combined package per target.
+
+What is updated depends on how the device is connected:
+
+- **Serial port (Wire Protocol, SMP):** the nanoCLR only. If the bootloader of the device is older than the nanoCLR needs, or it is another kind (nanoBooter instead of MCUboot, or the other way round), nothing is flashed and the message says to update through JTAG/SWD or DFU.
+- **JTAG, SWD or DFU:** the bootloader first, then the nanoCLR.
+
+Over a serial port an image is flashed when the package is newer than what the device reports, or when you asked for a version (`clrversion`/`fwversion`) and it's another one. Images that aren't updated are listed in the output. JTAG, SWD and DFU can't read what is installed, so they don't compare versions: the bootloader and the nanoCLR are flashed every time.
+
 ## Exit codes
 
 The exit codes can be checked in [this source file](https://github.com/nanoframework/nanoFirmwareFlasher/blob/main/nanoFirmwareFlasher.Library/ExitCodes.cs).
@@ -1209,7 +1239,7 @@ When opted out, no telemetry is collected or sent.
 
 | Data | Details |
 |---|---|
-| Command | The verb (e.g. `flash`, `list`), the **names** of the keywords used, the effective platform, the exit code and the duration. Keyword **values** are only recorded for `platform`, `target`, `fwversion`, `verbosity`, `baud`, `flashmode`, `flashfreq`, `partitiontablesize` and `vcpbaud`. For commands that can't be parsed, the names of unknown keywords. |
+| Command | The verb (e.g. `flash`, `list`), the **names** of the keywords used, the effective platform, the exit code and the duration. Keyword **values** are only recorded for `platform`, `target`, `fwversion`, `clrversion`, `booterversion`, `verbosity`, `baud`, `flashmode`, `flashfreq`, `partitiontablesize` and `vcpbaud`. For commands that can't be parsed, the names of unknown keywords. |
 | Firmware downloads | Package (target) name and version. |
 | Errors | Exception type, innermost exception type, HRESULT and stack trace (with user profile paths, user name and machine name removed), plus where in `nanoff` the error occurred. |
 | Environment | `nanoff` version, OS family and architecture, .NET runtime, whether running in a CI system, and an anonymous install ID: a random GUID stored in `~/.nanoFramework/telemetry.id`. |

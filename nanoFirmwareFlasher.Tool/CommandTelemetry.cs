@@ -57,6 +57,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             "platform",
             "target",
             "fwversion",
+            "clrversion",
+            "booterversion",
             "verbosity",
             "baud",
             "flashmode",

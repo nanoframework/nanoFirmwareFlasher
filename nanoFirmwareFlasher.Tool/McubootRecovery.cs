@@ -19,11 +19,17 @@ namespace nanoFramework.Tools.FirmwareFlasher
     /// </summary>
     internal sealed class McubootRecoveryDevice
     {
-        public McubootRecoveryDevice(string portName, string targetName)
+        public McubootRecoveryDevice(string portName, string targetName, string bootloaderVersion = null)
         {
             PortName = portName;
             TargetName = targetName;
+            BootloaderVersion = bootloaderVersion;
         }
+
+        /// <summary>
+        /// nanoMCUboot version it reports, <see langword="null"/> for bootloaders that don't report it.
+        /// </summary>
+        public string BootloaderVersion { get; }
 
         /// <summary>
         /// Serial port it answers at.
@@ -46,6 +52,11 @@ namespace nanoFramework.Tools.FirmwareFlasher
         bool HasMcuboot { get; }
 
         string ClrVersion { get; }
+
+        /// <summary>
+        /// nanoMCUboot version the device reports, <see langword="null"/> if it doesn't.
+        /// </summary>
+        string BooterVersion { get; }
 
         bool RebootToRecovery();
     }
@@ -167,18 +178,26 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 _ = client.GetParametersAsync().GetAwaiter().GetResult();
 
                 string targetName = null;
+                string bootloaderVersion = null;
 
                 try
                 {
                     client.TimeoutMs = McubootDeviceDiscovery.DefaultDetailsTimeoutMs;
-                    targetName = client.GetDeviceInfoAsync().GetAwaiter().GetResult().TargetName;
+
+                    McumgrDeviceInfo deviceInfo = client.GetDeviceInfoAsync().GetAwaiter().GetResult();
+
+                    targetName = deviceInfo.TargetName;
+                    bootloaderVersion = deviceInfo.NanoMcubootVersion;
                 }
                 catch (Exception ex) when (ex is McumgrTimeoutException or McumgrProtocolException)
                 {
                     // older bootloaders don't report it
                 }
 
-                return new McubootRecoveryDevice(portName, string.IsNullOrEmpty(targetName) ? null : targetName);
+                return new McubootRecoveryDevice(
+                    portName,
+                    string.IsNullOrEmpty(targetName) ? null : targetName,
+                    string.IsNullOrEmpty(bootloaderVersion) ? null : bootloaderVersion);
             }
             catch (Exception ex) when (ex is McumgrTimeoutException
                                        or McumgrProtocolException
@@ -257,6 +276,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             public bool HasMcuboot => _device.HasMCUboot;
 
             public string ClrVersion { get; }
+
+            public string BooterVersion => NanoDeviceOperations.GetBooterVersion(_device);
 
             public bool RebootToRecovery() => _device.RebootDevice(RebootOptions.EnterMcubootSerial);
 
