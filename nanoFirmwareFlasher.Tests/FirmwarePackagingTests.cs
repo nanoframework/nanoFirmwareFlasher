@@ -141,6 +141,18 @@ namespace nanoFirmwareFlasher.Tests
         }
 
         [TestMethod]
+        [DataRow("2.0.2.9", "2.0.2.7", null, true)]
+        [DataRow("2.0.2.7", "2.0.2.7", null, false)]
+        // unparseable manifest version: same fallback to the package version as ShouldUpdate
+        [DataRow("2.0.2.9", "2.0.2.7", "weird", true)]
+        [DataRow("2.0.2.7", "2.0.2.7", "weird", false)]
+        [DataRow("2.0.2.9", "weird", "weird", false)]
+        public void IsDeviceNewer(string device, string package, string? inside, bool expected)
+        {
+            Assert.AreEqual(expected, FirmwareVersions.IsDeviceNewer(device, package, inside));
+        }
+
+        [TestMethod]
         [DataRow("1.0.0.28", "1.0.0.29", true)]
         [DataRow("1.0.0.29", "1.0.0.29", false)]
         [DataRow("1.0.0.30", "1.0.0.29", false)]

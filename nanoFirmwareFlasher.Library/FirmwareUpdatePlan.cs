@@ -88,6 +88,22 @@ namespace nanoFramework.Tools.FirmwareFlasher
         }
 
         /// <summary>
+        /// Gets the version a package is compared by: the nanoCLR version of the manifest, else the package version.
+        /// </summary>
+        internal static Version GetCandidateVersion(string packageVersion, string manifestVersion) => Normalize(manifestVersion) ?? Normalize(packageVersion);
+
+        /// <summary>
+        /// Checks whether the device runs a nanoCLR newer than the package, using the same version <see cref="ShouldUpdate"/> compares.
+        /// </summary>
+        internal static bool IsDeviceNewer(string deviceVersion, string packageVersion, string manifestVersion)
+        {
+            Version candidate = GetCandidateVersion(packageVersion, manifestVersion);
+            Version device = Normalize(deviceVersion);
+
+            return candidate is not null && device is not null && device > candidate;
+        }
+
+        /// <summary>
         /// Checks a bootloader version against the lowest one a nanoCLR works with.
         /// </summary>
         /// <returns><see langword="true"/> if the bootloader is known to be older.</returns>
