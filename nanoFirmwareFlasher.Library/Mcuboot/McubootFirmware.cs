@@ -50,6 +50,16 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
                 return result;
             }
 
+            // a package for a device with nanoBooter has a nanoCLR.bin too, which isn't a signed image
+            if (Manifest?.Bootloader?.Kind == BootloaderKind.NanoBooter)
+            {
+                OutputWriter.ForegroundColor = ConsoleColor.Red;
+                OutputWriter.WriteLine("This firmware is for devices with nanoBooter, not MCUboot. A one time update through JTAG/SWD or DFU is required to change the bootloader.");
+                OutputWriter.ForegroundColor = ConsoleColor.White;
+
+                return ExitCodes.E10035;
+            }
+
             string clrPath = Path.Combine(LocationPath, SignedClrFileName);
 
             if (!File.Exists(clrPath))

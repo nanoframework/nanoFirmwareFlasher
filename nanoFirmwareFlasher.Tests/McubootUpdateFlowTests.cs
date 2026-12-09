@@ -309,6 +309,99 @@ namespace nanoFirmwareFlasher.Tests
         }
 
         // -----------------------------------------------------------------------
+        // Per-image packages (native_assemblies.json with bootloader details)
+        // -----------------------------------------------------------------------
+
+        private static string Manifest(string kind, string version = null, string minVersion = null) =>
+            "{ \"schemaVersion\": 1, \"target\": \"" + Target + "\", \"nanoCLRVersion\": \"" + FwVersion + "\", \"bootloader\": { \"kind\": \"" + kind + "\""
+            + (version is null ? "" : ", \"version\": \"" + version + "\"")
+            + (minVersion is null ? "" : ", \"minVersion\": \"" + minVersion + "\"")
+            + " } }";
+
+        private void AddSignedPackageToCache(string manifestJson)
+        {
+            byte[] image = CreateSignedImage(TestDirectoryHelper.GetTestDirectory(TestContext));
+            AddPackage(CacheDirectory, $"{Target}-{FwVersion}.zip", image);
+
+            string zipPath = Path.Combine(CacheDirectory, $"{Target}-{FwVersion}.zip");
+            using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Update);
+            using var writer = new StreamWriter(zip.CreateEntry("native_assemblies.json").Open());
+            writer.Write(manifestJson);
+        }
+
+        [TestMethod]
+        public async Task Update_PackageForNanoBooter_RefusedBeforeTouchingDevice()
+        {
+            using var output = new OutputWriterHelper();
+            AddSignedPackageToCache(Manifest("nanoBooter", "1.0.0.5"));
+            var device = new FakeRunningDevice();
+
+            Assert.AreEqual(ExitCodes.E10035, await UpdateAsync(new FakeDeviceAccess { Running = device }), output.Output);
+            Assert.IsFalse(device.Rebooted);
+        }
+
+        [TestMethod]
+        public async Task Update_DeviceBootloaderOlderThanMinimum_RefusedBeforeTouchingDevice()
+        {
+            using var output = new OutputWriterHelper();
+            AddSignedPackageToCache(Manifest("nanoMCUboot", "1.0.0.31", "1.0.0.29"));
+            var device = new FakeRunningDevice { BooterVersion = "1.0.0.28" };
+
+            Assert.AreEqual(ExitCodes.E10034, await UpdateAsync(new FakeDeviceAccess { Running = device }), output.Output);
+            Assert.IsFalse(device.Rebooted);
+            StringAssert.Contains(output.Output, "1.0.0.29");
+        }
+
+        [TestMethod]
+        public async Task Update_DeviceBootloaderAtMinimum_UpdatesClrOnly()
+        {
+            using var output = new OutputWriterHelper();
+            AddSignedPackageToCache(Manifest("nanoMCUboot", "1.0.0.31", "1.0.0.29"));
+            var device = new FakeRunningDevice { BooterVersion = "1.0.0.29" };
+
+            // goes on to switch the device to serial recovery; it doesn't show up, which is where this test ends
+            Assert.AreEqual(ExitCodes.E10033, await UpdateAsync(new FakeDeviceAccess { Running = device }), output.Output);
+            Assert.IsTrue(device.Rebooted);
+            StringAssert.Contains(output.Output, "Updating nanoCLR 1.0.0.0 to " + FwVersion);
+            StringAssert.Contains(output.Output, "Skipped nanoMCUboot");
+        }
+
+        [TestMethod]
+        public async Task Update_DeviceHasNewerClr_NotUpdatedWhenNoVersionAsked()
+        {
+            using var output = new OutputWriterHelper();
+            string directory = TestDirectoryHelper.GetTestDirectory(TestContext);
+            string archive = Path.Combine(directory, "archive");
+
+            AddArchivePackage(archive, FwVersion, false, CreateSignedImage(directory));
+
+            var device = new FakeRunningDevice { ClrVersion = "1.2.3.9" };
+            var manager = new McubootManager(
+                new Options { SerialPort = _port, Update = true, FromFwArchive = true, FwArchivePath = archive },
+                VerbosityLevel.Normal)
+            {
+                DeviceAccess = new FakeDeviceAccess { Running = device },
+                RecoveryTimeout = TimeSpan.Zero,
+            };
+
+            Assert.AreEqual(ExitCodes.OK, await manager.ProcessAsync(), output.Output);
+            Assert.IsFalse(device.Rebooted);
+            StringAssert.Contains(output.Output, "Nothing to update");
+        }
+
+        [TestMethod]
+        public async Task Update_ExplicitOlderVersion_Installed()
+        {
+            using var output = new OutputWriterHelper();
+            AddSignedPackageToCache(Manifest("nanoMCUboot", "1.0.0.31"));
+            var device = new FakeRunningDevice { ClrVersion = "1.2.3.9" };
+
+            // the version is asked for: install it, even if the device has a newer one
+            Assert.AreEqual(ExitCodes.E10033, await UpdateAsync(new FakeDeviceAccess { Running = device }), output.Output);
+            Assert.IsTrue(device.Rebooted);
+        }
+
+        // -----------------------------------------------------------------------
         // Helpers
         // -----------------------------------------------------------------------
 
@@ -380,6 +473,8 @@ namespace nanoFirmwareFlasher.Tests
             public bool HasMcuboot { get; set; } = true;
 
             public string ClrVersion { get; set; } = "1.0.0.0";
+
+            public string BooterVersion { get; set; }
 
             public bool AcceptsReboot { get; set; } = true;
 

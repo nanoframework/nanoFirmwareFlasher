@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -61,7 +63,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     };
 
                     PersistedPackageInformation packageInformation = JsonSerializer.Deserialize<PersistedPackageInformation>(File.ReadAllText(filePath), options);
-                    if (packageInformation.IsPreview == preview &&
+                    if (!FirmwarePackage.IsBootloaderPackageName(packageInformation.Name) &&
+                        packageInformation.IsPreview == preview &&
                         (platform is null || platform.Value.ToString().Equals(packageInformation.Platform, StringComparison.OrdinalIgnoreCase)))
                     {
                         targetPackages.Add(packageInformation);
@@ -89,7 +92,10 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 foreach (string filePath in Directory.EnumerateFiles(_archivePath, $"{target}-*{INFOFILE_EXTENSION}"))
                 {
                     PersistedPackageInformation packageInformation = JsonSerializer.Deserialize<PersistedPackageInformation>(File.ReadAllText(filePath));
-                    if (packageInformation is not null && packageInformation.IsPreview == preview)
+                    // the glob also matches the bootloader packages of the target
+                    if (packageInformation is not null
+                        && packageInformation.IsPreview == preview
+                        && (packageInformation.Name is null || packageInformation.Name == target))
                     {
                         // previews are versioned as 1.2.3-preview.4
                         if (Version.TryParse(packageInformation.Version?.Replace("-preview.", "."), out Version version))
@@ -200,8 +206,133 @@ namespace nanoFramework.Tools.FirmwareFlasher
                     $"{(fwFilePath.EndsWith(".zip") ? fwFilePath : Path.GetDirectoryName(fwFilePath))}{INFOFILE_EXTENSION}",
                     JsonSerializer.Serialize(packageInformation)
                 );
+
+                // per-image packages: the bootloader of the target is a package of its own
+                ExitCodes companionResult = await DownloadCompanionBootloaderAsync(fwFilePath, remoteTarget, preview, platform, verbosity);
+                if (companionResult != ExitCodes.OK)
+                {
+                    result = companionResult;
+                }
             }
             return result;
+        }
+
+        /// <summary>
+        /// Reads the manifest of a downloaded target package and, if it points to a bootloader package, adds that package to the archive.
+        /// </summary>
+        private async Task<ExitCodes> DownloadCompanionBootloaderAsync(
+            string fwFilePath,
+            CloudSmithPackageDetail remoteTarget,
+            bool preview,
+            SupportedPlatform? platform,
+            VerbosityLevel verbosity)
+        {
+            BootloaderInfo bootloader = ReadBootloaderInfo(fwFilePath);
+
+            if (bootloader is null
+                || (bootloader.Kind != BootloaderKind.NanoBooter && bootloader.Kind != BootloaderKind.NanoMcuboot))
+            {
+                // v1 package or a target without a bootloader image
+                return ExitCodes.OK;
+            }
+
+            string bootloaderName = FirmwareUpdatePlan.GetBootloaderPackageName(remoteTarget.Name, bootloader.Kind);
+            Version wantedVersion = FirmwareVersions.Normalize(bootloader.Version);
+
+            CloudSmithPackageDetail companion = null;
+            foreach (bool isCommunityTarget in new bool[] { false, true })
+            {
+                if (preview && isCommunityTarget)
+                {
+                    continue;
+                }
+
+                // newest first, or the one the manifest points to
+                companion = FirmwarePackage.GetPackageList(isCommunityTarget, preview, platform, verbosity, true)
+                    .Where(p => p.Name == bootloaderName
+                                && FirmwareVersions.Normalize(p.Version) is not null
+                                && (wantedVersion is null || FirmwareVersions.Normalize(p.Version) == wantedVersion))
+                    .OrderByDescending(p => FirmwareVersions.Normalize(p.Version))
+                    .FirstOrDefault();
+
+                if (companion is not null)
+                {
+                    break;
+                }
+            }
+
+            if (companion is null)
+            {
+                if (verbosity >= VerbosityLevel.Normal)
+                {
+                    OutputWriter.ForegroundColor = ConsoleColor.Red;
+                    OutputWriter.WriteLine($"Could not find bootloader package {bootloaderName} {bootloader.Version}");
+                    OutputWriter.ForegroundColor = ConsoleColor.White;
+                }
+
+                // nanoBooter is bundled in the target package, so the archive is still usable; MCUboot is not
+                return bootloader.Kind == BootloaderKind.NanoMcuboot ? ExitCodes.E9005 : ExitCodes.OK;
+            }
+
+            var package = new ArchiveFirmwarePackage(companion.Name, companion.Version, preview)
+            {
+                Verbosity = verbosity
+            };
+            (ExitCodes exitCode, string bootloaderFilePath) = await package.DownloadPackageAsync(_archivePath, null, false, false);
+
+            if (exitCode != ExitCodes.OK)
+            {
+                if (verbosity >= VerbosityLevel.Normal)
+                {
+                    OutputWriter.ForegroundColor = ConsoleColor.Red;
+                    OutputWriter.WriteLine($"Could not download bootloader package {companion.Name} {companion.Version}");
+                    OutputWriter.ForegroundColor = ConsoleColor.White;
+                }
+
+                return exitCode;
+            }
+
+            if (verbosity > VerbosityLevel.Normal)
+            {
+                OutputWriter.WriteLine($"Added bootloader {companion.Name} {companion.Version} to the archive");
+            }
+
+            File.WriteAllText(
+                $"{(bootloaderFilePath.EndsWith(".zip") ? bootloaderFilePath : Path.GetDirectoryName(bootloaderFilePath))}{INFOFILE_EXTENSION}",
+                JsonSerializer.Serialize(new PersistedPackageInformation
+                {
+                    IsPreview = preview,
+                    Name = companion.Name,
+                    Platform = companion.Platform ?? remoteTarget.Platform ?? platform?.ToString(),
+                    Version = companion.Version,
+                }));
+
+            return ExitCodes.OK;
+        }
+
+        internal static BootloaderInfo ReadBootloaderInfo(string fwFilePath)
+        {
+            if (fwFilePath is null || !fwFilePath.EndsWith(".zip") || !File.Exists(fwFilePath))
+            {
+                return null;
+            }
+
+            try
+            {
+                using ZipArchive zip = ZipFile.OpenRead(fwFilePath);
+                ZipArchiveEntry entry = zip.Entries.FirstOrDefault(e => string.Equals(e.Name, FirmwareManifest.FileName, StringComparison.OrdinalIgnoreCase));
+                if (entry is null)
+                {
+                    return null;
+                }
+
+                using var reader = new StreamReader(entry.Open());
+                return FirmwareManifest.Parse(reader.ReadToEnd())?.Bootloader;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
         #endregion
 

@@ -294,14 +294,50 @@ namespace nanoFramework.Tools.FirmwareFlasher
                         imageBytes = firmware.SignedClrImage;
                         imageHash = firmware.SignedClrHash;
 
+                        // over a serial port only the nanoCLR is updated: the bootloader of the device has to work with it
+                        FirmwareUpdatePlan plan = FirmwareUpdatePlan.Create(
+                            firmware.Manifest,
+                            UpdateChannel.Serial,
+                            BootloaderKind.NanoMcuboot,
+                            runningDevice?.BooterVersion ?? recoveryDevice?.BootloaderVersion,
+                            null);
+
+                        if (plan.Result != ExitCodes.OK)
+                        {
+                            return Fail(plan.Result, plan.Refusal);
+                        }
+
                         // the image header has the version the device reports, the package name of a preview doesn't
-                        if (runningDevice != null && runningDevice.ClrVersion == McubootUpdateBundle.GetVersion(imageBytes))
+                        string imageVersion = McubootUpdateBundle.GetVersion(imageBytes);
+
+                        if (runningDevice != null
+                            && !FirmwareVersions.ShouldUpdate(
+                                runningDevice.ClrVersion,
+                                imageVersion,
+                                null,
+                                !string.IsNullOrEmpty(_options.FwVersion)))
                         {
                             OutputWriter.ForegroundColor = ConsoleColor.Yellow;
-                            OutputWriter.WriteLine("Nothing to update as device is already running the requested version.");
+                            OutputWriter.WriteLine(
+                                FirmwareVersions.Normalize(runningDevice.ClrVersion) == FirmwareVersions.Normalize(imageVersion)
+                                    ? "Nothing to update as device is already running the requested version."
+                                    : $"Nothing to update as device is already running nanoCLR {runningDevice.ClrVersion}, newer than {imageVersion}. Ask for that version with 'clrversion' to install it anyway.");
                             OutputWriter.ForegroundColor = ConsoleColor.White;
 
                             return ExitCodes.OK;
+                        }
+
+                        if (_verbosity >= VerbosityLevel.Normal)
+                        {
+                            OutputWriter.ForegroundColor = ConsoleColor.Yellow;
+                            OutputWriter.WriteLine($"Updating nanoCLR {(string.IsNullOrEmpty(runningDevice?.ClrVersion) ? "(unknown version)" : runningDevice.ClrVersion)} to {imageVersion}");
+
+                            foreach (string skipped in plan.Skipped)
+                            {
+                                OutputWriter.WriteLine($"Skipped {skipped}");
+                            }
+
+                            OutputWriter.ForegroundColor = ConsoleColor.White;
                         }
                     }
 

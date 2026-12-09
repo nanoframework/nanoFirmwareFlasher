@@ -87,6 +87,8 @@ All operations return an `ExitCodes` enum value. Return `ExitCodes.OK` (0) on su
 `FirmwarePackage` is the abstract base class for all firmware. Concrete subclasses: `Esp32Firmware`, `Stm32Firmware`, `JLinkFirmware`, `CC13x26x2Firmware`, `PicoFirmware`. Firmware is downloaded from Cloudsmith, cached under `~/.nanoFramework/fw_cache/`.  
 `FirmwarePackage.LocationPathBase` is settable (for tests) via its internal setter.
 
+Per-image packaging: the `<Target>` package is the nanoCLR (versioned by the nanoCLR version); bootloaders are `<Target>-nanoBooter` / `<Target>-nanoMCUboot` (`BootloaderFirmware`), versioned by the bootloader image. `FirmwareManifest` reads the `bootloader` object of `native_assemblies.json`; without it the package is v1 (combined) and the old paths apply. `FirmwareUpdatePlan` decides what an update touches (serial: nanoCLR only, with `minVersion` and bootloader-kind checks; JTAG/SWD/DFU: bootloader then nanoCLR) and `FirmwareVersions` the per-image update decision. Bootloader package names must never be listed as targets (`FirmwarePackage.IsBootloaderPackageName`).
+
 ### Telemetry
 Telemetry follows the .NET OpenTelemetry guidance and is documented for users in the README's Telemetry section (keep it in sync when changing what is collected).
 

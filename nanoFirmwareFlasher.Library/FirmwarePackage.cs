@@ -94,6 +94,12 @@ namespace nanoFramework.Tools.FirmwareFlasher
         public uint ClrStartAddress { get; internal set; }
 
         /// <summary>
+        /// The metadata (<c>native_assemblies.json</c>) of the extracted package, <see langword="null"/> if it has none.
+        /// Without bootloader details it is a v1 package.
+        /// </summary>
+        internal FirmwareManifest Manifest { get; private set; }
+
+        /// <summary>
         /// The address of nanoBooter in flash.
         /// </summary>
         public object BooterStartAddress { get; internal set; }
@@ -148,7 +154,17 @@ namespace nanoFramework.Tools.FirmwareFlasher
     bool communityTargets,
     bool preview,
     SupportedPlatform? platform,
-    VerbosityLevel verbosity)
+    VerbosityLevel verbosity) => GetPackageList(communityTargets, preview, platform, verbosity, false);
+
+        /// <summary>
+        /// Lists the packages of the repository, either the targets or the bootloader packages.
+        /// </summary>
+        internal static List<CloudSmithPackageDetail> GetPackageList(
+            bool communityTargets,
+            bool preview,
+            SupportedPlatform? platform,
+            VerbosityLevel verbosity,
+            bool bootloaders)
         {
             string repoName = communityTargets ? CommunityTargetsRepo : preview ? RefTargetsDevRepo : RefTargetsStableRepo;
 
@@ -200,6 +216,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
                 List<CloudSmithPackageDetailJson> deserializedPackages = JsonSerializer.Deserialize<List<CloudSmithPackageDetailJson>>(responseBody, options);
                 targetPackages.AddRange(from p in deserializedPackages
+                                        where IsBootloaderPackageName(p.Name) == bootloaders
                                         select new CloudSmithPackageDetail()
                                         {
                                             Name = p.Name,
@@ -216,6 +233,14 @@ namespace nanoFramework.Tools.FirmwareFlasher
 
             return targetPackages;
         }
+
+        /// <summary>
+        /// Bootloader packages (<c>&lt;Target&gt;-nanoBooter</c>, <c>&lt;Target&gt;-nanoMCUboot</c>) aren't targets.
+        /// </summary>
+        internal static bool IsBootloaderPackageName(string name) =>
+            name is not null
+            && (name.EndsWith("-nanoBooter", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith("-nanoMCUboot", StringComparison.OrdinalIgnoreCase));
 
         private sealed class CloudSmithPackageDetailJson : CloudSmithPackageDetail
         {
@@ -855,6 +880,8 @@ namespace nanoFramework.Tools.FirmwareFlasher
             }
         }
 
+        internal static uint GetStartAddress(string hexFilePath) => FindStartAddressInHexFile(hexFilePath);
+
         private static uint FindStartAddressInHexFile(string hexFilePath)
         {
             uint address = 0;
@@ -954,6 +981,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
         {
             NanoBooterFile = Directory.EnumerateFiles(LocationPath, "nanoBooter.hex").FirstOrDefault();
             NanoClrFile = Directory.EnumerateFiles(LocationPath, "nanoCLR.hex").FirstOrDefault();
+            Manifest = FirmwareManifest.TryLoad(LocationPath);
 
             if (NanoBooterFile != null)
             {

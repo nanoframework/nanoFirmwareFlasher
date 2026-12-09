@@ -76,6 +76,20 @@ namespace nanoFramework.Tools.FirmwareFlasher
         public string FwVersion { get; set; }
 
         [Option(
+            "clrversion",
+            Required = false,
+            Default = null,
+            HelpText = "nanoCLR version to flash the device with. Same as fwversion.")]
+        public string ClrVersion { get; set; }
+
+        [Option(
+            "booterversion",
+            Required = false,
+            Default = null,
+            HelpText = "Bootloader (nanoBooter or nanoMCUboot) version to flash, or 'latest'. Only used with dfu, jtag or nativeswd. Default: the one the nanoCLR was built with.")]
+        public string BooterVersion { get; set; }
+
+        [Option(
             "preview",
             Required = false,
             Default = false,
@@ -259,6 +273,18 @@ namespace nanoFramework.Tools.FirmwareFlasher
             if (progressError != null)
             {
                 return progressError;
+            }
+
+            if (!string.IsNullOrEmpty(o.FwVersion)
+                && !string.IsNullOrEmpty(o.ClrVersion)
+                && !string.Equals(o.FwVersion, o.ClrVersion, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return "fwversion and clrversion are the same option with different values, use only one.";
+            }
+
+            if (!string.IsNullOrEmpty(o.BooterVersion) && o.Mcuboot)
+            {
+                return "booterversion can't be used with mcuboot: a bootloader is only updated through dfu, jtag or nativeswd.";
             }
 
             string mcubootError = ValidateMcubootUpload(o.Mcuboot, o.SerialPort, o.SignKey, o.SlotSize, o.HeaderSize, o.WriteAlign, o.SecondarySlot);

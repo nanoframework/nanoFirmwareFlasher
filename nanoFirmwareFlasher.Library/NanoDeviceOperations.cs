@@ -575,12 +575,48 @@ namespace nanoFramework.Tools.FirmwareFlasher
                         }
 
                         // update conditions:
-                        // 1. Running CLR _and_ the new version is higher
+                        // 1. Running CLR _and_ the new version is higher, or a specific version was requested and it's another one
                         // 2. Running nanoBooter and there is no version information on the CLR (presumably because there is no CLR installed)
-                        // preview packages can carry a version that doesn't parse, install those
-                        if (!Version.TryParse(fwPackage.Version, out Version packageVersion)
-                            || packageVersion > nanoDevice.CLRVersion)
+                        // a package with a nanoCLR version inside is compared by that one, the version of old preview packages doesn't match it
+                        if (FirmwareVersions.ShouldUpdate(
+                            nanoDevice.CLRVersion?.ToString(),
+                            fwPackage.Version,
+                            fwPackage.Manifest?.NanoClrVersion,
+                            !string.IsNullOrEmpty(fwVersion)))
                         {
+                            // a serial port only updates the nanoCLR: check that it works with the bootloader of the device
+                            FirmwareUpdatePlan plan = FirmwareUpdatePlan.Create(
+                                fwPackage.Manifest,
+                                UpdateChannel.Serial,
+                                BootloaderKind.NanoBooter,
+                                GetBooterVersion(nanoDevice),
+                                null);
+
+                            if (plan.Result != ExitCodes.OK)
+                            {
+                                if (verbosity > VerbosityLevel.Quiet)
+                                {
+                                    OutputWriter.ForegroundColor = ConsoleColor.Red;
+                                    OutputWriter.WriteLine(plan.Refusal);
+                                    OutputWriter.ForegroundColor = ConsoleColor.White;
+                                }
+
+                                return plan.Result;
+                            }
+
+                            if (verbosity >= VerbosityLevel.Normal)
+                            {
+                                OutputWriter.ForegroundColor = ConsoleColor.Yellow;
+                                OutputWriter.WriteLine($"Updating nanoCLR {nanoDevice.CLRVersion} to {fwPackage.Manifest?.NanoClrVersion ?? fwPackage.Version}");
+
+                                foreach (string skipped in plan.Skipped)
+                                {
+                                    OutputWriter.WriteLine($"Skipped {skipped}");
+                                }
+
+                                OutputWriter.ForegroundColor = ConsoleColor.White;
+                            }
+
                             bool attemptToLaunchBooter = false;
 
                             if (nanoDevice.DebugEngine.IsConnectedTonanoCLR)
@@ -714,8 +750,7 @@ namespace nanoFramework.Tools.FirmwareFlasher
                         }
                         else
                         {
-                            if (nanoDevice.DebugEngine.IsConnectedTonanoCLR
-                                && (fwPackage.Version == nanoDevice.DeviceInfo.ClrBuildVersion.ToString()))
+                            if (nanoDevice.DebugEngine.IsConnectedTonanoCLR)
                             {
                                 if (verbosity >= VerbosityLevel.Normal)
                                 {
@@ -892,6 +927,21 @@ namespace nanoFramework.Tools.FirmwareFlasher
             // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
             Dispose(disposing: true);
             GC.SuppressFinalize(this);
+        }
+
+        // the bootloader version the device reports, null if it can't be read
+        internal static string GetBooterVersion(NanoDeviceBase nanoDevice)
+        {
+            try
+            {
+                return nanoDevice.DebugEngine?.TargetInfo?.BooterVersion?.ToString();
+            }
+            catch (Exception ex)
+            {
+                NanoTelemetry.TrackException(ex, "booterVersion");
+
+                return null;
+            }
         }
 
         /// <summary>
