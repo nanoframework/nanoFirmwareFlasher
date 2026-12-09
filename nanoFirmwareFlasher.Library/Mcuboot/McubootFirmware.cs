@@ -12,8 +12,11 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
     /// </summary>
     internal class McubootFirmware : FirmwarePackage
     {
-        // MCUboot builds of nanoCLR are published under the usual name, already signed
-        private const string SignedClrFileName = "nanoCLR.bin";
+        // MCUboot builds of nanoCLR are published already signed, as nanoCLR.signed.bin
+        internal const string SignedClrFileName = "nanoCLR.signed.bin";
+
+        // packages published before that carry the signed image as nanoCLR.bin
+        private const string LegacySignedClrFileName = "nanoCLR.bin";
 
         public McubootFirmware(
             string targetName,
@@ -61,6 +64,11 @@ namespace nanoFramework.Tools.FirmwareFlasher.Mcuboot
             }
 
             string clrPath = Path.Combine(LocationPath, SignedClrFileName);
+
+            if (!File.Exists(clrPath))
+            {
+                clrPath = Path.Combine(LocationPath, LegacySignedClrFileName);
+            }
 
             if (!File.Exists(clrPath))
             {

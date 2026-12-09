@@ -407,7 +407,7 @@ The device can be running nanoCLR or already be in MCUboot serial recovery. A ru
 
 #### Update the CLR of a running device
 
-Without `image`, `nanoff` downloads the firmware published for the connected device and uploads its signed nanoCLR image:
+Without `image`, `nanoff` downloads the firmware published for the connected device and uploads its signed nanoCLR image (`nanoCLR.signed.bin` in the package; older packages carry it as `nanoCLR.bin`):
 
 ```console
 nanoff flash serialport COM31 mcuboot

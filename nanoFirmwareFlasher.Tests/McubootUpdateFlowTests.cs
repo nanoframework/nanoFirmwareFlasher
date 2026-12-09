@@ -105,6 +105,19 @@ namespace nanoFirmwareFlasher.Tests
         }
 
         [TestMethod]
+        public async Task Firmware_SignedImageNamedSigned_IsUsed()
+        {
+            using var output = new OutputWriterHelper();
+            byte[] image = CreateSignedImage(TestDirectoryHelper.GetTestDirectory(TestContext));
+            AddPackage(CacheDirectory, $"{Target}-{FwVersion}.zip", image, "nanoCLR.signed.bin");
+
+            var firmware = new McubootFirmware(Target, FwVersion, false);
+
+            Assert.AreEqual(ExitCodes.OK, await firmware.DownloadSignedClrAsync(null));
+            CollectionAssert.AreEqual(image, firmware.SignedClrImage);
+        }
+
+        [TestMethod]
         public async Task Firmware_UnsignedImage_ReturnsE10029()
         {
             using var output = new OutputWriterHelper();
@@ -278,6 +291,28 @@ namespace nanoFirmwareFlasher.Tests
         }
 
         [TestMethod]
+        public async Task Update_RebootNotAcknowledgedButDeviceShowsUp_UploadsThere()
+        {
+            using var output = new OutputWriterHelper();
+            AddSignedPackageToCache();
+            var access = new FakeDeviceAccess { Ports = [_port] };
+            access.Running = new FakeRunningDevice
+            {
+                AcceptsReboot = false,
+                RecoversWithoutAck = true,
+                OnReboot = () =>
+                {
+                    access.Ports = [_newPort];
+                    access.Recovery[_newPort] = Target;
+                }
+            };
+
+            // there is no such port, so the upload fails when opening it
+            Assert.AreEqual(ExitCodes.E10005, await UpdateAsync(access), output.Output);
+            StringAssert.Contains(output.Output, $"Failed to open SMP connection on {_newPort}");
+        }
+
+        [TestMethod]
         public async Task Update_DeviceDoesNotShowUp_ReturnsE10033()
         {
             using var output = new OutputWriterHelper();
@@ -428,12 +463,12 @@ namespace nanoFirmwareFlasher.Tests
             return File.ReadAllBytes(output);
         }
 
-        private static void AddPackage(string directory, string fileName, byte[] clrImage)
+        private static void AddPackage(string directory, string fileName, byte[] clrImage, string entryName = "nanoCLR.bin")
         {
             Directory.CreateDirectory(directory);
 
             using ZipArchive zip = ZipFile.Open(Path.Combine(directory, fileName), ZipArchiveMode.Create);
-            using Stream entry = zip.CreateEntry("nanoCLR.bin").Open();
+            using Stream entry = zip.CreateEntry(entryName).Open();
 
             entry.Write(clrImage, 0, clrImage.Length);
         }
@@ -478,15 +513,18 @@ namespace nanoFirmwareFlasher.Tests
 
             public bool AcceptsReboot { get; set; } = true;
 
+            // resets without acknowledging the request
+            public bool RecoversWithoutAck { get; set; }
+
             public bool Rebooted { get; private set; }
 
             public Action OnReboot { get; set; }
 
             public bool RebootToRecovery()
             {
-                Rebooted = AcceptsReboot;
+                Rebooted = AcceptsReboot || RecoversWithoutAck;
 
-                if (AcceptsReboot)
+                if (AcceptsReboot || RecoversWithoutAck)
                 {
                     OnReboot?.Invoke();
                 }

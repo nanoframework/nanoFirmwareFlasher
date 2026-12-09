@@ -296,6 +296,12 @@ namespace nanoFramework.Tools.FirmwareFlasher
                 // metadata of a package extracted before must not carry over to this one
                 File.Delete(Path.Combine(LocationPath, FirmwareManifest.FileName));
 
+                // same for the nanoCLR files: a package for MCUboot has them as nanoCLR.signed.*, the others as nanoCLR.*
+                foreach (string clrFile in new[] { "nanoCLR.hex", "nanoCLR.bin", "nanoCLR.signed.hex", "nanoCLR.signed.bin" })
+                {
+                    File.Delete(Path.Combine(LocationPath, clrFile));
+                }
+
                 SafeExtractZipToDirectory(fwFilePath, LocationPath);
 
                 if (Verbosity >= VerbosityLevel.Normal)
@@ -973,7 +979,9 @@ namespace nanoFramework.Tools.FirmwareFlasher
         internal void PostProcessDownloadAndExtract()
         {
             NanoBooterFile = Directory.EnumerateFiles(LocationPath, "nanoBooter.hex").FirstOrDefault();
-            NanoClrFile = Directory.EnumerateFiles(LocationPath, "nanoCLR.hex").FirstOrDefault();
+            // the one signed for MCUboot has its own name
+            NanoClrFile = Directory.EnumerateFiles(LocationPath, "nanoCLR.hex").FirstOrDefault()
+                ?? Directory.EnumerateFiles(LocationPath, "nanoCLR.signed.hex").FirstOrDefault();
             Manifest = FirmwareManifest.TryLoad(LocationPath);
 
             if (NanoBooterFile != null)

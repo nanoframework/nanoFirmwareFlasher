@@ -10,6 +10,7 @@ using CommandLine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using nanoFirmwareFlasher.Tests.Helpers;
 using nanoFramework.Tools.FirmwareFlasher;
+using nanoFramework.Tools.FirmwareFlasher.Mcuboot;
 
 namespace nanoFirmwareFlasher.Tests
 {
@@ -445,6 +446,21 @@ namespace nanoFirmwareFlasher.Tests
             Assert.AreEqual("1.0.0.31", bootloader.Version);
             Assert.IsTrue(bootloader.BootloaderHexFile!.EndsWith($"{image}.hex"));
             Assert.AreEqual(0x08000000u, bootloader.BootloaderStartAddress);
+        }
+
+        [TestMethod]
+        public async Task ClrPackage_SignedForMcuboot_HexIsFound()
+        {
+            using var output = new OutputWriterHelper();
+            string archive = Path.Combine(TestDirectoryHelper.GetTestDirectory(TestContext), "archive");
+
+            AddArchivePackage(archive, Target, "2.0.2.7", ("nanoCLR.signed.hex", ClrHex), ("nanoCLR.signed.bin", "signed"));
+
+            var package = new McubootFirmware(Target, "2.0.2.7", false);
+
+            Assert.AreEqual(ExitCodes.OK, await package.DownloadAndExtractAsync(archive), output.Output);
+            Assert.IsTrue(package.NanoClrFile!.EndsWith("nanoCLR.signed.hex"));
+            Assert.IsTrue(package.NanoClrFileBinary.EndsWith("nanoCLR.signed.bin"));
         }
 
         [TestMethod]
