@@ -59,6 +59,12 @@
           "System.IO.Ports": "8.0.0"
         }
       },
+      "nanoFramework.Tools.MetadataProcessor.MsBuildTask": {
+        "type": "Direct",
+        "requested": "[4.0.0-preview.146, )",
+        "resolved": "4.0.0-preview.146",
+        "contentHash": "tl+z8l9HvB3jy51Sd5FzTefSdwrOXPRhyyugqEF5/3JpGthsMCCGUhVeKGSL6Sce5JWRtTT5KS2R75KO15hhWw=="
+      },
       "Nerdbank.GitVersioning": {
         "type": "Direct",
         "requested": "[3.10.94, )",
@@ -616,6 +622,12 @@
           "Polly": "7.2.4",
           "System.IO.Ports": "8.0.0"
         }
+      },
+      "nanoFramework.Tools.MetadataProcessor.MsBuildTask": {
+        "type": "Direct",
+        "requested": "[4.0.0-preview.146, )",
+        "resolved": "4.0.0-preview.146",
+        "contentHash": "tl+z8l9HvB3jy51Sd5FzTefSdwrOXPRhyyugqEF5/3JpGthsMCCGUhVeKGSL6Sce5JWRtTT5KS2R75KO15hhWw=="
       },
       "Nerdbank.GitVersioning": {
         "type": "Direct",
